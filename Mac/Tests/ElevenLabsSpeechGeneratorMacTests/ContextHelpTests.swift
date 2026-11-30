@@ -3,6 +3,45 @@ import XCTest
 @testable import ElevenLabsSpeechGeneratorMac
 
 final class ContextHelpTests: XCTestCase {
+
+    @MainActor func testCommandBackspaceEditsOnlyThePreviousWordOrSelection() {
+        let app = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 150),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let editor = TabAwareTextView(frame: window.contentView!.bounds)
+        window.contentView?.addSubview(editor)
+        window.makeFirstResponder(editor)
+        ContextHelp.shared.install(openManual: {})
+        defer { ContextHelp.shared.stop(); window.orderOut(nil) }
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\u{7f}",
+            charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51)!
+        editor.allowsUndo = true
+        editor.string = "One, two\nthree four!"
+        editor.setSelectedRange(NSRange(location: 19, length: 0))
+        app.sendEvent(event)
+        XCTAssertEqual(editor.string, "One, two\nthree !")
+        editor.undoManager?.undo()
+        XCTAssertEqual(editor.string, "One, two\nthree four!")
+        editor.setSelectedRange(NSRange(location: 3, length: 6))
+        app.sendEvent(event)
+        XCTAssertEqual(editor.string, "Onethree four!")
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        app.sendEvent(event)
+        XCTAssertEqual(editor.string, "Onethree four!")
+        editor.isEditable = false
+        editor.setSelectedRange(NSRange(location: 3, length: 4))
+        app.sendEvent(event)
+        XCTAssertEqual(editor.string, "Onethree four!")
+        let field = NSTextField(string: "first second")
+        window.contentView?.addSubview(field)
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let fieldEditor = field.currentEditor() as? NSTextView
+        fieldEditor?.setSelectedRange(NSRange(location: 12, length: 0))
+        app.sendEvent(event)
+        XCTAssertEqual(fieldEditor?.string, "first ")
+    }
+
     @MainActor func testRenameFieldHelp() {
         let text = ContextHelp.description(title: "New voice name", hint: nil)
         XCTAssertTrue(text.contains("voice ID"))

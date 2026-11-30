@@ -4,6 +4,45 @@ using System.Runtime.InteropServices;
 
 namespace ElevenLabsSpeechGenerator
 {
+    internal sealed class WordDeletionShortcut : IMessageFilter
+    {
+        private const int KeyDown = 0x0100;
+        private const int GetSelection = 0x00B0;
+        private const int SetSelection = 0x00B1;
+        private const int ClearSelection = 0x0303;
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll", EntryPoint = "SendMessageW")]
+        private static extern IntPtr ReadSelection(IntPtr window, int message, out int start, out int end);
+
+        public bool PreFilterMessage(ref Message message)
+        {
+            if (message.Msg != KeyDown || message.WParam != (IntPtr)Keys.Back || Control.ModifierKeys != Keys.Control)
+                return false;
+            var control = Control.FromChildHandle(message.HWnd);
+            var editor = control as TextBoxBase;
+            var combo = control as ComboBox;
+            bool editable = editor != null && !editor.ReadOnly ||
+                combo != null && combo.DropDownStyle != ComboBoxStyle.DropDownList && message.HWnd != combo.Handle;
+            if (!editable || !control.Enabled) return false;
+
+            int start, end;
+            ReadSelection(message.HWnd, GetSelection, out start, out end);
+            if (start == end)
+            {
+                if (start == 0) return true;
+                // Let the edit control find the same boundary as a real Control+Left.
+                SendMessage(message.HWnd, KeyDown, (IntPtr)Keys.Left, IntPtr.Zero);
+                int previous, caret;
+                ReadSelection(message.HWnd, GetSelection, out previous, out caret);
+                SendMessage(message.HWnd, SetSelection, (IntPtr)Math.Min(previous, start), (IntPtr)start);
+            }
+            SendMessage(message.HWnd, ClearSelection, IntPtr.Zero, IntPtr.Zero);
+            return true;
+        }
+    }
+
     internal class ShortcutTextBox : TextBox
     {
         public string ShortcutText { get; set; }

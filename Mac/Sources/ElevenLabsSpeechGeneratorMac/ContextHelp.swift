@@ -87,6 +87,14 @@ final class HelpPanel: NSPanel {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            // AppKit also uses an NSTextView as the field editor for single-line fields.
+            let backspaceKeyCode: UInt16 = 51
+            if event.keyCode == backspaceKeyCode, modifiers == .command,
+               let editor = event.window?.firstResponder as? NSTextView, editor.isEditable {
+                if editor.selectedRange().length > 0 { editor.deleteBackward(nil) }
+                else { editor.deleteWordBackward(nil) }
+                return nil
+            }
             guard event.keyCode == 122, modifiers.isEmpty else { return event }
             self?.show(); return nil
         }

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Windows.Forms;
 using System.Linq;
 using System.Collections.Generic;
 namespace ElevenLabsSpeechGenerator
@@ -14,6 +15,7 @@ namespace ElevenLabsSpeechGenerator
         {
             System.Windows.Forms.Application.EnableVisualStyles();
             System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
+            Application.AddMessageFilter(new WordDeletionShortcut());
             using (var context = new System.Windows.Forms.ApplicationContext())
             {
                 EventHandler run = null;
@@ -28,6 +30,41 @@ namespace ElevenLabsSpeechGenerator
                 System.Windows.Forms.Application.Run(context);
             }
         }
+        private static void TestWordEditing()
+        {
+            const int keyDown = 0x0100;
+            var original = new byte[256];
+            Check(GetKeyboardState(original), "Cannot read test thread keyboard state.");
+            using (var editor = new ShortcutTextBox { Multiline = true, Text = "One, two\r\nthree four!" })
+            {
+                var message = Message.Create(editor.Handle, keyDown, (IntPtr)Keys.Back, IntPtr.Zero);
+                var state = (byte[])original.Clone();
+                state[(int)Keys.ControlKey] = 0x80;
+                state[(int)Keys.ShiftKey] = state[(int)Keys.Menu] = 0;
+                try
+                {
+                    Check(SetKeyboardState(state), "Cannot set test thread keyboard state.");
+                    editor.Select(editor.TextLength - 1, 0);
+                    Check(Application.FilterMessage(ref message) && editor.Text == "One, two\r\nthree !",
+                        "Control+Backspace must delete the previous word and preserve the suffix.");
+                    editor.Undo();
+                    Check(editor.Text == "One, two\r\nthree four!", "Word deletion must be undoable.");
+                    editor.Select(3, 7);
+                    Check(Application.FilterMessage(ref message) && editor.Text == "Onethree four!",
+                        "Delete only the selection, including punctuation and a line break.");
+                    editor.Select(0, 0);
+                    Check(Application.FilterMessage(ref message) && editor.Text == "Onethree four!", "Start of text is a no-op.");
+                    editor.ReadOnly = true;
+                    Check(!Application.FilterMessage(ref message), "Leave read-only controls alone.");
+                    editor.ReadOnly = false;
+                    state[(int)Keys.ShiftKey] = 0x80;
+                    SetKeyboardState(state);
+                    Check(!Application.FilterMessage(ref message), "Do not intercept other editing shortcuts.");
+                }
+                finally { SetKeyboardState(original); }
+            }
+        }
+
         private static void TestVersionHistoryMenu()
         {
             using (var form = new MainForm(null))
@@ -223,6 +260,7 @@ namespace ElevenLabsSpeechGenerator
         {
             Check(typeof(AppSettings).GetField("AutoPreviewVoices") != null, "Voice library automatic preview must be persisted and opt-in.");
             Check(SpeechTags.Examples.Contains("long pause") && SpeechTags.Examples.Contains("British accent"), "The tag picker must include current documented examples.");
+            TestWordEditing();
             TestVersionHistoryMenu();
             TestPlaybackErrorOwnership();
             TestStartupArguments();
