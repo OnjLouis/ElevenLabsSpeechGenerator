@@ -141,10 +141,16 @@ namespace ElevenLabsSpeechGenerator
         internal static string Download(Uri uri, string output, CancellationToken token)
         {
             if (uri.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(uri.UserInfo)) throw new InvalidDataException("A secure audio URL is required.");
-            var request = (HttpWebRequest)WebRequest.Create(uri); request.Timeout = request.ReadWriteTimeout = 600000;
             var partial = output + "." + Guid.NewGuid().ToString("N") + ".partial";
             try
             {
+                if (CurlTransport.UseForCurrentSystem)
+                {
+                    CurlTransport.DownloadFile(uri.AbsoluteUri, partial, token, 600000, 1024L * 1024 * 1024, 12);
+                }
+                else
+                {
+                var request = (HttpWebRequest)WebRequest.Create(uri); request.Timeout = request.ReadWriteTimeout = 600000;
                 // Signed storage URLs must never receive the ElevenLabs API key.
                 using (token.Register(request.Abort)) using (var response = request.GetResponse())
                 using (var stream = response.GetResponseStream()) using (var file = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -153,6 +159,7 @@ namespace ElevenLabsSpeechGenerator
                     var buffer = new byte[65536]; long total = 0; int n;
                     while ((n = stream.Read(buffer, 0, buffer.Length)) > 0) { token.ThrowIfCancellationRequested(); total += n; if (total > 1024L * 1024 * 1024) throw new InvalidDataException("The dubbed audio exceeds the 1 GB download limit."); file.Write(buffer, 0, n); }
                     if (total < 12) throw new InvalidDataException("The dubbed audio is empty or incomplete."); file.Flush(true);
+                }
                 }
                 using (var file = File.OpenRead(partial)) { var header = new byte[12]; file.Read(header, 0, 12); var ext = LosslessExtension(header); if (Path.GetExtension(output) != ext) output = FileNames.Next(Path.GetDirectoryName(output), Path.GetFileNameWithoutExtension(output), ext); }
                 token.ThrowIfCancellationRequested(); File.Move(partial, output); return output;

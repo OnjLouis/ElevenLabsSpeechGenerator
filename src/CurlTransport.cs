@@ -29,13 +29,17 @@ namespace ElevenLabsSpeechGenerator
 #if PRIVATE_TEST
                 if (TestForceCurl) return true;
 #endif
+#if WIN7_PACKAGE
+                return true;
+#else
                 var version = Environment.OSVersion.Version;
                 return version.Major == 6 && version.Minor == 1;
+#endif
             }
         }
 
         public static CurlResponse Execute(string url, string method, string apiKey, string contentType, byte[] body,
-            int timeoutMilliseconds, bool followRedirects, CancellationToken cancellationToken)
+            int timeoutMilliseconds, bool followRedirects, CancellationToken cancellationToken, long maximumResponseBytes = 1024L * 1024 * 1024)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Uri uri;
@@ -46,7 +50,7 @@ namespace ElevenLabsSpeechGenerator
 #endif
             if (uri.Scheme != Uri.UriSchemeHttps && !(allowHttp && uri.Scheme == Uri.UriSchemeHttp))
                 throw new InvalidOperationException("The Windows 7 transport accepts HTTPS URLs only.");
-            if (method != "GET" && method != "POST") throw new ArgumentException("Unsupported request method.", "method");
+            if (method != "GET" && method != "POST" && method != "DELETE") throw new ArgumentException("Unsupported request method.", "method");
             if (apiKey != null && (apiKey.IndexOf('\r') >= 0 || apiKey.IndexOf('\n') >= 0))
                 throw new ArgumentException("The API key contains an invalid line break.", "apiKey");
 
@@ -71,12 +75,13 @@ namespace ElevenLabsSpeechGenerator
                     "--connect-timeout", "15", "--user-agent", UserAgent,
                     "--request", method, "--output", responsePath, "--dump-header", headersPath,
                     "--write-out", "%{http_code}" };
+                args.Add("--max-filesize"); args.Add(maximumResponseBytes.ToString(System.Globalization.CultureInfo.InvariantCulture));
                 if (!allowHttp) { args.Add("--cacert"); args.Add(certs); }
                 if (followRedirects) { args.Add("--location"); args.Add("--max-redirs"); args.Add("5"); }
                 if (apiKey != null) { args.Add("--header"); args.Add("@-"); }
                 if (!string.IsNullOrEmpty(contentType)) { args.Add("--header"); args.Add("Content-Type: " + contentType); }
                 if (body != null) { args.Add("--data-binary"); args.Add("@" + requestPath); }
-                args.Add(url);
+                args.Add("--globoff"); args.Add(url);
                 var arguments = string.Join(" ", args.ConvertAll(QuoteArgument).ToArray());
 #if PRIVATE_TEST
                 TestLastArguments = arguments;
@@ -134,12 +139,24 @@ namespace ElevenLabsSpeechGenerator
             }
         }
 
-        public static void DownloadFile(string url, string destination)
+        public static void DownloadFile(string url, string destination, CancellationToken cancellationToken = default(CancellationToken), int timeoutMilliseconds = 120000, long maximumBytes = 1024L * 1024 * 1024, long minimumBytes = 1)
         {
-            using (var response = Execute(url, "GET", null, null, null, 120000, true, CancellationToken.None))
+            using (var response = Execute(url, "GET", null, null, null, timeoutMilliseconds, true, cancellationToken, maximumBytes))
             {
                 RequireSuccess(response);
-                File.Copy(response.BodyPath, destination, true);
+                var size = new FileInfo(response.BodyPath).Length;
+                if (size < minimumBytes || size > maximumBytes) throw new InvalidDataException("The downloaded audio is empty, incomplete or too large.");
+                cancellationToken.ThrowIfCancellationRequested();
+                using (var input = File.OpenRead(response.BodyPath)) using (var output = File.Create(destination))
+                {
+                    var buffer = new byte[65536]; int read;
+                    while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested(); output.Write(buffer, 0, read);
+                    }
+                    output.Flush(true);
+                }
+                cancellationToken.ThrowIfCancellationRequested();
             }
         }
 

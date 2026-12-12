@@ -13,6 +13,12 @@ namespace ElevenLabsSpeechGenerator
         }
         internal static void Download(Uri uri, string path, CancellationToken token)
         {
+            if (CurlTransport.UseForCurrentSystem)
+            {
+                try { CurlTransport.DownloadFile(uri.AbsoluteUri, path, token, 30000, 20 * 1024 * 1024); }
+                catch { if (File.Exists(path)) File.Delete(path); token.ThrowIfCancellationRequested(); throw; }
+                return;
+            }
             var request = (HttpWebRequest)WebRequest.Create(uri); request.Timeout = request.ReadWriteTimeout = 30000;
             try
             {

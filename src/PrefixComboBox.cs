@@ -24,7 +24,10 @@ namespace ElevenLabsSpeechGenerator
         {
             if (Items.Count == 0 || prefix.Length == 0) return;
             int match = FindString(prefix, Math.Max(-1, advance ? SelectedIndex : SelectedIndex - 1));
-            if (match >= 0) SelectedIndex = match;
+            if (match < 0 || match == SelectedIndex) return;
+            SelectedIndex = match;
+            // Typed matches bypass the native keyboard path that reports a value change.
+            if (Focused) AccessibilityNotifyClients(AccessibleEvents.ValueChange, -1);
         }
         protected override void OnKeyDown(KeyEventArgs e)
         {

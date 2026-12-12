@@ -161,6 +161,10 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
         let folder = SpeechFiles.generationFolder(root: URL(fileURLWithPath: preferences.outputFolder), mode: p.mode, voiceName: voices.first { $0.id == p.voiceId }?.name ?? p.voiceId)
         let total = p.mode.choosesFormat ? p.variations : 1
         var confirmation = "Generate \(total * partCount) \(p.mode.title.lowercased()) request(s)? This sends your text or audio to ElevenLabs and may spend credits."
+        do {
+            let warning = try VoiceGroups.generationWarning(p, voices: voices)
+            if !warning.isEmpty && !confirm("Default voices expire on 31 December 2026", warning) { return }
+        } catch { showResult("Cannot generate", error.localizedDescription); return }
         if longSpeech { confirmation += "\n\nEach variation will use \(partCount) parts in your chosen format and be saved as one WAV at \(LongSpeech.sampleRate(p.outputFormat)) Hz. Verified parts from an identical unfinished job will be reused. An interrupted request already accepted by ElevenLabs may still have incurred a charge; the app does not retry it automatically." }
         guard confirm("Confirm generation", confirmation) else { return }
         stop()

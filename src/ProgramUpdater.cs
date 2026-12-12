@@ -63,7 +63,6 @@ namespace ElevenLabsSpeechGenerator
                 {
                     var targetTransport = Path.Combine(targetRoot, "Win7Transport");
                     RejectReparsePoint(targetTransport);
-                    Directory.Delete(targetTransport, true);
                     CopyDirectory(Path.Combine(stage, "Win7Transport"), targetTransport);
                 }
 
@@ -181,6 +180,8 @@ namespace ElevenLabsSpeechGenerator
             {
                 if (!File.Exists(Path.Combine(stage, name))) throw new InvalidDataException("The signed package is missing " + name + ".");
             }
+            if (Directory.Exists(Path.Combine(stage, "Win7Transport")) != CurlTransport.UseForCurrentSystem)
+                throw new InvalidDataException("The signed package is for a different Windows edition.");
             if (CurlTransport.UseForCurrentSystem)
             {
                 foreach (var name in new[] { "curl.exe", "curl-ca-bundle.crt", "COPYING.txt" })
@@ -239,11 +240,6 @@ namespace ElevenLabsSpeechGenerator
             if (Directory.Exists(previousTransport))
             {
                 var installedTransport = Path.Combine(fullTarget, "Win7Transport");
-                if (Directory.Exists(installedTransport))
-                {
-                    RejectReparsePoint(installedTransport);
-                    Directory.Delete(installedTransport, true);
-                }
                 CopyDirectory(previousTransport, installedTransport);
             }
         }
@@ -251,11 +247,14 @@ namespace ElevenLabsSpeechGenerator
         private static void CopyDirectory(string source, string destination)
         {
             RejectReparsePoint(source);
+            if (Directory.Exists(destination)) RejectReparsePoint(destination);
             Directory.CreateDirectory(destination);
             foreach (var file in Directory.GetFiles(source))
             {
                 RejectReparsePoint(file);
-                File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), true);
+                var target = Path.Combine(destination, Path.GetFileName(file));
+                if (File.Exists(target)) RejectReparsePoint(target);
+                File.Copy(file, target, true);
             }
             foreach (var folder in Directory.GetDirectories(source))
                 CopyDirectory(folder, Path.Combine(destination, Path.GetFileName(folder)));

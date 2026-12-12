@@ -301,8 +301,13 @@ namespace ElevenLabsSpeechGenerator
             if (operation != null) return; CaptureProject();
             int requestLimit = TextLimit(); bool longSpeech = project.Mode == SpeechMode.TextToSpeech && settings.AllowLongSpeech && project.Text.Length > requestLimit; int parts = 1;
             try { project.Validate(EditorLimit()); if (longSpeech) parts = LongSpeech.Split(project.Text, requestLimit).Count; } catch (Exception ex) { Ui.Result(this, "Cannot generate", ex.Message); return; }
+            string warning;
+            try { warning = VoiceGroups.GenerationWarning(project, voices, DateTime.UtcNow); }
+            catch (InvalidDataException ex) { Ui.Result(this, "Cannot generate", ex.Message); return; }
             bool single = project.Mode != SpeechMode.TextToSpeech && project.Mode != SpeechMode.Dialogue && project.Mode != SpeechMode.VoiceChanger;
             var confirmation = "Generate " + (single ? 1 : project.Variations * parts) + " " + mode.Text.ToLowerInvariant() + " request(s)? This sends your text or audio to ElevenLabs and may spend credits.";
+            if (warning.Length > 0 && MessageBox.Show(this, warning, "Default voices expire on 31 December 2026",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             if (longSpeech) confirmation += "\r\n\r\nEach variation will use " + parts + " parts in your chosen format and be saved as one WAV at " + LongSpeech.SampleRate(project.OutputFormat) + " Hz. Verified parts from an identical unfinished job will be reused. An interrupted request already accepted by ElevenLabs may still have incurred a charge; the app does not retry it automatically.";
             if (MessageBox.Show(this, confirmation, "Confirm generation", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             var request = JsonData.Serializer().Deserialize<SpeechProject>(JsonData.Encode(project)); var selectedModel = model.SelectedItem as NamedItem;

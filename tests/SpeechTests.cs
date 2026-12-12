@@ -7,6 +7,48 @@ namespace ElevenLabsSpeechGenerator
 {
     internal static class SpeechTests
     {
+        private static void TestVoiceRetirement()
+        {
+            var end = new DateTime(2026, 12, 31);
+            var voices = new List<NamedItem> {
+                new NamedItem { Id = "old", Name = "Original", Data = new Dictionary<string, object> { { "category", "premade" } } },
+                new NamedItem { Id = "new", Name = "Replacement", Data = new Dictionary<string, object> { { "category", "professional" } } }
+            };
+            var daniel = new NamedItem { Id = "onwK4e9ZLuTAKqWW03F9", Name = "Daniel", Data = new Dictionary<string, object> { { "category", "professional" } } };
+            voices.Add(daniel);
+            var saved = new SpeechProject { Mode = SpeechMode.TextToSpeech, VoiceId = daniel.Id };
+            Check(VoiceGroups.GenerationWarning(saved, voices, end).Contains("Daniel"), "Warn for the original Daniel even when not marked premade");
+            Check(VoiceGroups.Matches(daniel, "Default voices"), "The original Daniel stays in the Default group");
+            daniel.Data.Clear();
+            saved.Mode = SpeechMode.Dialogue;
+            saved.Dialogue.Add(new DialogueLine { VoiceId = daniel.Id, VoiceName = "Daniel" });
+            Check(VoiceGroups.GenerationWarning(saved, voices, end).Contains("Daniel"), "Identify dialogue voices without category");
+            try { VoiceGroups.GenerationWarning(saved, voices, end.AddDays(1)); throw new Exception("Retired Daniel accepted"); }
+            catch (InvalidDataException ex) { Check(ex.Message.Contains("Line 1"), "Identify retired Daniel line"); }
+            daniel.Id = "different";
+            saved.Dialogue[0].VoiceId = daniel.Id;
+            Check(VoiceGroups.GenerationWarning(saved, voices, end) == "", "A name alone must not trigger retirement");
+            var p = new SpeechProject { VoiceId = "old" };
+            foreach (var mode in new[] { SpeechMode.TextToSpeech, SpeechMode.VoiceChanger, SpeechMode.VoiceRemix })
+            {
+                p.Mode = mode;
+                Check(VoiceGroups.GenerationWarning(p, voices, end).Contains("Original"), "Warn before retirement");
+                try { VoiceGroups.GenerationWarning(p, voices, end.AddDays(1)); throw new Exception("Accepted retired voice"); }
+                catch (InvalidDataException) { Check(p.VoiceId == "old", "Preserve voice ID"); }
+            }
+            p.Mode = SpeechMode.Dialogue;
+            p.Dialogue.Add(new DialogueLine { VoiceId = "new" });
+            p.Dialogue.Add(new DialogueLine { VoiceId = "old", VoiceName = "Original" });
+            Check(VoiceGroups.GenerationWarning(p, voices, end).Contains("Edit Dialogue"), "Dialogue replacement");
+            voices.RemoveAt(0);
+            try { VoiceGroups.GenerationWarning(p, voices, end); throw new Exception("Accepted missing voice"); }
+            catch (InvalidDataException ex) { Check(ex.Message.Contains("Line 2") && p.Dialogue[1].VoiceId == "old", "Identify affected line"); }
+            p.Dialogue[1].VoiceId = "new";
+            Check(VoiceGroups.GenerationWarning(p, voices, end.AddDays(1)) == "", "Replacement accepted");
+            p.Mode = SpeechMode.Transcription;
+            Check(VoiceGroups.GenerationWarning(p, voices, end) == "", "Ignore unused voices");
+        }
+
         private static int count;
         private static void Check(bool ok, string message) { if (!ok) throw new Exception(message); count++; }
         private static void Reject(Action action, string message) { try { action(); } catch (InvalidDataException) { count++; return; } throw new Exception(message); }
@@ -16,6 +58,7 @@ namespace ElevenLabsSpeechGenerator
             System.Windows.Forms.Application.EnableVisualStyles();
             System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
             Application.AddMessageFilter(new WordDeletionShortcut());
+            TestVoiceRetirement();
             using (var context = new System.Windows.Forms.ApplicationContext())
             {
                 EventHandler run = null;
@@ -328,6 +371,7 @@ namespace ElevenLabsSpeechGenerator
             TestDialogueInitialization();
             TestModeDefaults();
             TestMenuShortcutDescriptions();
+            TestTypedValueEvents();
             TestVoiceListPrefixNavigation();
             TestPlaybackShortcuts();
             TestBusyFocusRestoration();
@@ -393,7 +437,7 @@ namespace ElevenLabsSpeechGenerator
                 guard.Tick += delegate { guard.Stop(); foreach (var f in System.Windows.Forms.Application.OpenForms.Cast<System.Windows.Forms.Form>().Where(x => x.Text.StartsWith("Help: ")).ToArray()) f.Close(); failure = new Exception("Context-help capture timed out."); };
                 timer.Start(); guard.Start();
                 var message = System.Windows.Forms.Message.Create(key.Handle, 0x0100, (IntPtr)(int)System.Windows.Forms.Keys.F1, IntPtr.Zero);
-                Check(System.Windows.Forms.Application.FilterMessage(ref message), "F1 must work inside an owned Preferences dialog.");
+                WithoutTestModifiers(() => Check(System.Windows.Forms.Application.FilterMessage(ref message), "F1 must work inside an owned Preferences dialog."));
                 if (failure != null) throw failure;
                 Check(key.Focused, "Closing help must restore its original focused control.");
                 owner.Close(); main.Close();
@@ -551,6 +595,44 @@ namespace ElevenLabsSpeechGenerator
             }
         }
 
+        private delegate void WinEventCallback(IntPtr hook, uint kind, IntPtr window, int objectId, int child, uint thread, uint time);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr SetWinEventHook(uint first, uint last, IntPtr module, WinEventCallback callback, uint process, uint thread, uint flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool UnhookWinEvent(IntPtr hook);
+
+        private static void TestTypedValueEvents()
+        {
+            using (var host = new Form { StartPosition = FormStartPosition.Manual, Location = new System.Drawing.Point(-2000, -2000) })
+            using (var combo = new PrefixComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Voice" })
+            {
+                host.Controls.Add(combo);
+                combo.Items.AddRange(new object[] { "Amy", "Daniel", "Daria" });
+                combo.SelectedIndex = 0;
+                host.Show(); combo.Focus(); Application.DoEvents();
+                var values = new System.Collections.Generic.List<string>();
+                WinEventCallback callback = delegate(IntPtr h, uint kind, IntPtr window, int obj, int child, uint thread, uint time)
+                {
+                    const int clientObject = -4;
+                    if (window == combo.Handle && obj == clientObject && child == 0)
+                        values.Add(combo.AccessibilityObject.Value);
+                };
+                const uint valueChange = (uint)AccessibleEvents.ValueChange;
+                var hook = SetWinEventHook(valueChange, valueChange, IntPtr.Zero, callback, (uint)System.Diagnostics.Process.GetCurrentProcess().Id, 0, 0);
+                if (hook == IntPtr.Zero) throw new Exception("Could not listen for accessibility events.");
+                try
+                {
+                    foreach (char letter in "darz")
+                    {
+                        TypeUnmodified(combo, letter.ToString());
+                        Application.DoEvents();
+                    }
+                    Check(values.SequenceEqual(new[] { "Daniel", "Daria" }), "Typing must expose each changed match exactly once. Received " + string.Join(", ", values.ToArray()));
+                }
+                finally { UnhookWinEvent(hook); GC.KeepAlive(callback); }
+            }
+        }
+
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
         private static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, IntPtr lParam);
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -573,7 +655,7 @@ namespace ElevenLabsSpeechGenerator
             var saved = new byte[256];
             if (!GetKeyboardState(saved)) throw new Exception("Could not save test keyboard state.");
             var plain = (byte[])saved.Clone();
-            foreach (var key in new[] { System.Windows.Forms.Keys.ControlKey, System.Windows.Forms.Keys.Menu, System.Windows.Forms.Keys.LControlKey, System.Windows.Forms.Keys.RControlKey, System.Windows.Forms.Keys.LMenu, System.Windows.Forms.Keys.RMenu }) plain[(int)key] = 0;
+            foreach (var key in new[] { System.Windows.Forms.Keys.ControlKey, System.Windows.Forms.Keys.Menu, System.Windows.Forms.Keys.LControlKey, System.Windows.Forms.Keys.RControlKey, System.Windows.Forms.Keys.LMenu, System.Windows.Forms.Keys.RMenu, System.Windows.Forms.Keys.ShiftKey, System.Windows.Forms.Keys.LShiftKey, System.Windows.Forms.Keys.RShiftKey }) plain[(int)key] = 0;
             try {
                 if (!SetKeyboardState(plain)) throw new Exception("Could not set test keyboard state.");
                 action();

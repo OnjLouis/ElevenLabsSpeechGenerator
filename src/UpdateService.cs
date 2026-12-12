@@ -216,7 +216,7 @@ namespace ElevenLabsSpeechGenerator
         private static GitHubReleaseInfo LatestVersionedRelease(IEnumerable<GitHubReleaseInfo> releases)
         {
             return releases.Select(item => new { Release = item, Version = ParseVersion(item.TagName) })
-                .Where(item => item.Version != null && !item.Release.Draft && !item.Release.Prerelease)
+                .Where(item => item.Version != null && !item.Release.Draft && !item.Release.Prerelease && FindPackage(item.Release) != null)
                 .OrderByDescending(item => item.Version).Select(item => item.Release).FirstOrDefault();
         }
 

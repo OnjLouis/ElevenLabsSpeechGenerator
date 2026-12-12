@@ -14,7 +14,7 @@ namespace ElevenLabsSpeechGenerator
 {
     internal static class AppVersion
     {
-        public const string Short = "1.3.1";
+        public const string Short = "1.3.2";
         public const string Full = Short + ".0";
     }
 }

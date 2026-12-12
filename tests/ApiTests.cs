@@ -114,7 +114,7 @@ namespace ElevenLabsSpeechGenerator
             var cloneProgress = new List<string>();
             Serve(c => c.Upload("/v1/voices/add", new Dictionary<string, string> { { "name", "Fixture clone" } }, new List<UploadFile> { new UploadFile("files", p.InputFile) }, CancellationToken.None, cloneProgress.Add), "application/json", Encoding.UTF8.GetBytes("{\"voice_id\":\"fixture\"}"), (request, body) =>
                 Check(request.Contains("/v1/voices/add ") && body.Contains("Fixture clone") && body.Contains("name=\"files\""), "Clone upload lost its fields or samples"));
-            Check(cloneProgress.Exists(x => x.Contains("100%")) && cloneProgress[cloneProgress.Count - 1].Contains("Waiting for ElevenLabs"), "Clone progress must distinguish upload completion from server processing");
+            Check(cloneProgress.Exists(x => x.Contains("100%")) && cloneProgress[cloneProgress.Count - 1].Contains(CurlTransport.UseForCurrentSystem ? "Sending samples and waiting for ElevenLabs" : "Upload sent. Waiting for ElevenLabs"), "Clone progress must distinguish upload completion from server processing");
             Serve(c => { var result = c.Generate(p, null, path, CancellationToken.None); Check(JsonData.String(JsonData.Object(result.Json), "text") == "Transcript", "Transcript was not returned as JSON"); }, "application/json", Encoding.UTF8.GetBytes("{\"text\":\"Transcript\"}"), (request, body) =>
             {
                 Check(request.Contains("/v1/speech-to-text "), "Wrong transcription endpoint"); Check(body.Contains("name=\"file\"") && body.Contains("name=\"diarize\"") && body.Contains("timestamps_granularity") && body.Contains("scribe_v2"), "Missing multipart transcription fields");
@@ -154,6 +154,27 @@ namespace ElevenLabsSpeechGenerator
             path = Path.Combine(folder, "dictionary.pls");
             Serve(c => c.Download("/v1/pronunciation-dictionaries/id/version/download", path, CancellationToken.None), "application/pls+xml", Encoding.UTF8.GetBytes("<lexicon/>"), null);
             Check(File.ReadAllText(path) == "<lexicon/>", "PLS export must preserve XML");
+            var curl = Environment.GetEnvironmentVariable("ELEVENLABS_TEST_CURL_EXE");
+            if (!string.IsNullOrEmpty(curl))
+            {
+                var previousPath = CurlTransport.TestExecutablePath;
+                var previousForce = CurlTransport.TestForceCurl;
+                var previousHttp = CurlTransport.TestAllowHttp;
+                try
+                {
+                    CurlTransport.TestExecutablePath = curl;
+                    CurlTransport.TestForceCurl = true;
+                    CurlTransport.TestAllowHttp = true;
+                    Serve(c => c.Delete("/v1/voices/disposable", CancellationToken.None), "application/json", new byte[0],
+                        (request, body) => Check(request.StartsWith("DELETE "), "Windows 7 delete method lost"), 204);
+                }
+                finally
+                {
+                    CurlTransport.TestExecutablePath = previousPath;
+                    CurlTransport.TestForceCurl = previousForce;
+                    CurlTransport.TestAllowHttp = previousHttp;
+                }
+            }
             Serve(c => c.Delete("/v1/voices/disposable", CancellationToken.None), "application/json", new byte[0], (request, body) => Check(request.StartsWith("DELETE "), "Delete method lost"), 204);
             bool rejected = false;
             Serve(c => { try { c.Get("/v1/models", CancellationToken.None); } catch (ElevenLabsApiException e) { rejected = e.StatusCode == HttpStatusCode.InternalServerError; } }, "application/json", Encoding.UTF8.GetBytes("{\"detail\":{\"message\":\"Fixture failure\"}}"), null, 500);

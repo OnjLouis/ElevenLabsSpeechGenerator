@@ -3,6 +3,10 @@ import AppKit
 @MainActor
 enum VersionHistory {
     static let text = """
+    1.3.2
+
+    Generation warns about Default voices through 31 December 2026. Missing or retired voices stop generation before credits are spent, including in dialogue.
+
     1.3.1
 
     Command+Backspace deletes the previous word or the selected text in editable fields.
