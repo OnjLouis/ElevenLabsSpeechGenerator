@@ -88,7 +88,9 @@ namespace ElevenLabsSpeechGenerator
 
         private static string Fingerprint(SpeechProject request, NamedItem model, int limit)
         {
-            var bytes = Encoding.UTF8.GetBytes(JsonData.Encode(request) + "\n" + limit + "\n" + JsonData.Encode(request.VoiceSettings(model)));
+            // 1.3.2 hashed the entire TTS project. Preserve the original bytes for paid checkpoints.
+            string json = JsonData.Encode(request).Replace(",\"Conversion\":null", "");
+            var bytes = Encoding.UTF8.GetBytes(json + "\n" + limit + "\n" + JsonData.Encode(request.VoiceSettings(model)));
             using (var sha = SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
         }
 

@@ -21,17 +21,59 @@ namespace ElevenLabsSpeechGenerator
         }
         public static void VoiceSettings(IWin32Window owner, SpeechProject project, NamedItem model)
         {
-            using (var f = Ui.Dialog("Voice settings", new Size(620, 470)))
+            using (var f = Ui.Dialog("Voice settings", new Size(620, project.UsesVoiceChangerV2 ? 630 : 470)))
             {
                 var p = Ui.Layout(2); var stability = Ui.Number("Stability percent", 0, 100, (decimal)project.Stability * 100, 0); var similarity = Ui.Number("Similarity percent", 0, 100, (decimal)project.Similarity * 100, 0); var style = Ui.Number("Style percent", 0, 100, (decimal)project.Style * 100, 0); var speed = Ui.Number("Speed", .25m, 4m, (decimal)project.Speed, 2);
                 var boost = new CheckBox { Text = "Speaker &boost", Checked = project.SpeakerBoost, AutoSize = true };
                 style.Enabled = !project.ModelId.StartsWith("eleven_v4") && model != null && JsonData.Bool(model.Data, "can_use_style"); boost.Enabled = !project.ModelId.StartsWith("eleven_v4") && model != null && JsonData.Bool(model.Data, "can_use_speaker_boost"); speed.Enabled = !project.ModelId.StartsWith("eleven_v4");
                 if (project.ModelId == "eleven_v3" || project.Mode == SpeechMode.Dialogue) { stability.Increment = 50; stability.Value = stability.Value < 25 ? 0 : stability.Value < 75 ? 50 : 100; }
+                Func<VoiceConversion> conversion = project.UsesVoiceChangerV2 ? ConversionRows(p, project.Conversion ?? new VoiceConversion()) : null;
                 Ui.Row(p, "&Stability (percent):", stability); Ui.Row(p, "Si&milarity (percent):", similarity); Ui.Row(p, "S&tyle (percent):", style); Ui.Row(p, "Spee&d:", speed); Ui.Row(p, "", boost);
                 f.Controls.Add(p);
-                var ok = Ui.Button("&OK", () => { var candidate = (double)stability.Value / 100; if ((project.ModelId == "eleven_v3" || project.Mode == SpeechMode.Dialogue) && candidate != 0 && candidate != .5 && candidate != 1) { Ui.Result(f, "Stability", "Choose 0, 50, or 100 percent."); return; } project.Stability = candidate; project.Similarity = (double)similarity.Value / 100; project.Style = (double)style.Value / 100; project.Speed = (double)speed.Value; project.SpeakerBoost = boost.Checked; f.DialogResult = DialogResult.OK; }); ok.Dock = DockStyle.Bottom; f.Controls.Add(ok); Ui.CloseButton(f); f.AcceptButton = ok; f.ShowDialog(owner);
+                var ok = Ui.Button("&OK", () => { var candidate = (double)stability.Value / 100; if ((project.ModelId == "eleven_v3" || project.Mode == SpeechMode.Dialogue) && candidate != 0 && candidate != .5 && candidate != 1) { Ui.Result(f, "Stability", "Choose 0, 50, or 100 percent."); return; } project.Stability = candidate; project.Similarity = (double)similarity.Value / 100; project.Style = (double)style.Value / 100; project.Speed = (double)speed.Value; project.SpeakerBoost = boost.Checked; if (conversion != null) project.Conversion = conversion(); f.DialogResult = DialogResult.OK; }); ok.Dock = DockStyle.Bottom; f.Controls.Add(ok); Ui.CloseButton(f); f.AcceptButton = ok; f.Shown += delegate { f.SelectNextControl(null, true, true, true, false); }; f.ShowDialog(owner);
             }
         }
+        private static Func<VoiceConversion> ConversionRows(TableLayoutPanel p, VoiceConversion saved)
+        {
+            var mode = Ui.Combo("Performance", new object[] { "Speech", "Singing" });
+            mode.SelectedIndex = saved.Singing ? 1 : 0;
+            var pitch = Ui.Number("Pitch shift in semitones", -VoiceConversion.PitchLimit, VoiceConversion.PitchLimit, (decimal)saved.Pitch, 2);
+            pitch.Increment = 1;
+            Action describePitch = () => pitch.AccessibleDescription = pitch.Value == 0 ? "Original key" :
+                (pitch.Value > 0 ? "Plus " : "Minus ") + Math.Abs(pitch.Value) + " semitones";
+            pitch.ValueChanged += delegate { describePitch(); };
+            describePitch();
+            var accent = Ui.Combo("Target accent", VoiceConversion.Accents.Select(x => (object)(x.Length == 0 ? "Target voice's own accent" :
+                System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(x.Replace('_', ' ')))).ToArray());
+            accent.SelectedIndex = Array.IndexOf(VoiceConversion.Accents, saved.Accent);
+            var strength = Ui.Number("Accent strength percent", 0, 100, saved.AccentPercent, 0);
+            var melody = Ui.Number("Melody strength percent", 0, 100, saved.MelodyPercent, 0);
+            var cadence = Ui.Number("Cadence strength percent", 0, 100, saved.CadencePercent, 0);
+            Ui.Row(p, "Per&formance:", mode);
+            Ui.Row(p, "&Pitch shift (semitones):", pitch);
+            Ui.Row(p, "Target &accent:", accent);
+            Ui.Row(p, "Accent strengt&h (percent):", strength);
+            Ui.Row(p, "Me&lody strength (percent):", melody);
+            Ui.Row(p, "Cadenc&e strength (percent):", cadence);
+            Action update = () =>
+            {
+                bool singing = mode.SelectedIndex == 1;
+                foreach (Control field in new Control[] { pitch, accent, strength, melody, cadence })
+                {
+                    bool visible = field == pitch ? singing : !singing;
+                    p.GetControlFromPosition(0, p.GetRow(field)).Visible = visible;
+                    field.Visible = visible;
+                }
+            };
+            mode.SelectedIndexChanged += delegate { update(); };
+            update();
+            return () => new VoiceConversion
+            {
+                Singing = mode.SelectedIndex == 1, Pitch = (double)pitch.Value, Accent = VoiceConversion.Accents[accent.SelectedIndex],
+                AccentPercent = (int)strength.Value, MelodyPercent = (int)melody.Value, CadencePercent = (int)cadence.Value
+            };
+        }
+
         public static void Dialogue(IWin32Window owner, SpeechProject project, List<NamedItem> voices)
         {
             using (var f = Ui.Dialog("Dialogue", new Size(850, 650)))

@@ -98,6 +98,9 @@ struct ToolView: View {
     }
     private var voiceSettings: some View {
         Form {
+            if model.project.usesVoiceChangerV2 {
+                VoiceConversionControls(settings: Binding(get: { model.project.conversion ?? VoiceConversion() }, set: { model.project.conversion = $0 }))
+            }
             if model.project.modelId == "eleven_v3" || model.project.mode == .dialogue {
                 Picker("Stability", selection: $model.project.stability) { Text("Creative, 0 percent").tag(0.0); Text("Natural, 50 percent").tag(0.5); Text("Robust, 100 percent").tag(1.0) }.accessibilityHint("Choose variation or consistency in delivery.")
             } else { field("Stability", value: $model.project.stability, hint: "Stability from zero to one.") }
@@ -130,4 +133,35 @@ struct ToolView: View {
     }
     private func move(_ delta: Int) { guard let i = lines.firstIndex(where: { $0.id == selectedLine }), lines.indices.contains(i + delta) else { return }; lines.swapAt(i, i + delta) }
     private func updateTagLimit() { model.dialogueTagLimit = 2000 - lines.filter { $0.id != selectedLine }.reduce(0) { $0 + $1.text.utf16.count } }
+}
+
+private struct VoiceConversionControls: View {
+    @Binding var settings: VoiceConversion
+
+    private func bounded<T: Comparable>(_ value: Binding<T>, _ range: ClosedRange<T>) -> Binding<T> {
+        Binding(get: { value.wrappedValue }, set: { if range.contains($0) { value.wrappedValue = $0 } })
+    }
+
+    var body: some View {
+        Picker("Performance", selection: $settings.singing) {
+            Text("Speech").tag(false)
+            Text("Singing").tag(true)
+        }.accessibilityHint("Singing preserves the original key. Use a clean solo vocal.")
+        if settings.singing {
+            TextField("Pitch shift in semitones", value: bounded($settings.pitch, -24...24), format: .number)
+                .accessibilityHint("Enter minus 24 to plus 24, including decimals. Zero keeps the original key.")
+        } else {
+            Picker("Target accent", selection: $settings.accent) {
+                ForEach(VoiceConversion.accents, id: \.self) { accent in
+                    Text(accent.isEmpty ? "Target voice's own accent" : accent.replacingOccurrences(of: "_", with: " ").capitalized).tag(accent)
+                }
+            }.accessibilityHint("Raise accent strength above zero to hear this accent.")
+            TextField("Accent strength, percent", value: bounded($settings.accentPercent, 0...100), format: .number)
+                .accessibilityHint("Zero keeps the source accent. 100 applies the target accent fully.")
+            TextField("Melody strength, percent", value: bounded($settings.melodyPercent, 0...100), format: .number)
+                .accessibilityHint("Zero keeps the original intonation. 100 uses the target voice's intonation.")
+            TextField("Cadence strength, percent", value: bounded($settings.cadencePercent, 0...100), format: .number)
+                .accessibilityHint("Zero keeps the original timing. 100 follows the target voice's pace and pauses.")
+        }
+    }
 }

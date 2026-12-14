@@ -207,7 +207,8 @@ namespace ElevenLabsSpeechGenerator
             else if (project.Mode == SpeechMode.ForcedAlignment) list = new List<NamedItem> { new NamedItem { Id = "forced_alignment", Name = "Transcript Alignment" } };
             else if (project.Mode == SpeechMode.VoiceRemix) list = new List<NamedItem> { new NamedItem { Id = "eleven_ttv_v3", Name = "Voice Remix" } };
             else if (project.Mode == SpeechMode.Dialogue) list = list.Where(x => x.Id.StartsWith("eleven_v3") || x.Id.StartsWith("eleven_v4")).ToList();
-            if (list.Count == 0) list.Add(new NamedItem { Id = project.Mode == SpeechMode.VoiceChanger ? "eleven_multilingual_sts_v2" : "eleven_v4", Name = project.Mode == SpeechMode.VoiceChanger ? "Multilingual Voice Changer v2" : "Eleven v4" });
+            if (project.Mode == SpeechMode.VoiceChanger) list = VoiceConversion.Models(list);
+            if (list.Count == 0) list.Add(new NamedItem { Id = "eleven_v4", Name = "Eleven v4" });
             model.Items.Clear(); model.Items.AddRange(list.Cast<object>().ToArray()); Select(model, project.ModelId); project.ModelId = SelectedId(model);
         }
         private int TextLimit()
@@ -306,6 +307,7 @@ namespace ElevenLabsSpeechGenerator
             catch (InvalidDataException ex) { Ui.Result(this, "Cannot generate", ex.Message); return; }
             bool single = project.Mode != SpeechMode.TextToSpeech && project.Mode != SpeechMode.Dialogue && project.Mode != SpeechMode.VoiceChanger;
             var confirmation = "Generate " + (single ? 1 : project.Variations * parts) + " " + mode.Text.ToLowerInvariant() + " request(s)? This sends your text or audio to ElevenLabs and may spend credits.";
+            if (project.UsesVoiceChangerV2) confirmation = (project.Conversion ?? new VoiceConversion()).Summary() + "\r\n\r\n" + confirmation;
             if (warning.Length > 0 && MessageBox.Show(this, warning, "Default voices expire on 31 December 2026",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             if (longSpeech) confirmation += "\r\n\r\nEach variation will use " + parts + " parts in your chosen format and be saved as one WAV at " + LongSpeech.SampleRate(project.OutputFormat) + " Hz. Verified parts from an identical unfinished job will be reused. An interrupted request already accepted by ElevenLabs may still have incurred a charge; the app does not retry it automatically.";
@@ -415,7 +417,7 @@ namespace ElevenLabsSpeechGenerator
         private void Preferences() { Preferences(0); }
         private void Preferences(int tab) { if (operation != null) return; var previousFormat = settings.DefaultOutputFormat; using (var f = new PreferencesForm(settings, tab)) if (f.ShowDialog(this) == DialogResult.OK) { StopPlayback(); if (settings.DefaultOutputFormat != previousFormat) { project.OutputFormat = settings.DefaultOutputFormat; format.SelectedItem = project.OutputFormat; } ApplyLimits(); StartCatalogLoad(); RefreshBalance(); } }
         private void ChooseInput() { using (var d = new OpenFileDialog { Filter = "Audio and video|*.wav;*.mp3;*.m4a;*.flac;*.ogg;*.mp4;*.webm|All files|*.*" }) if (d.ShowDialog(this) == DialogResult.OK) input.Text = d.FileName; }
-        private void VoiceSettings() { if (operation != null) return; CaptureProject(); ToolDialogs.VoiceSettings(this, project, model.SelectedItem as NamedItem); }
+        private void VoiceSettings() { if (operation != null) return; CaptureProject(); ToolDialogs.VoiceSettings(this, project, model.SelectedItem as NamedItem); if (project.UsesVoiceChangerV2) voiceSettings.Focus(); }
         private void EditDialogue() { if (operation != null || project.Mode != SpeechMode.Dialogue) return; CaptureProject(); ToolDialogs.Dialogue(this, project, voices); Bind(); }
         private void AudioDevices()
         {

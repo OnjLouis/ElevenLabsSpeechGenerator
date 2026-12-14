@@ -58,6 +58,10 @@ namespace ElevenLabsSpeechGenerator
             System.Windows.Forms.Application.EnableVisualStyles();
             System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
             Application.AddMessageFilter(new WordDeletionShortcut());
+            Check(SpeechProject.ForMode(SpeechMode.VoiceChanger).ModelId == "eleven_voice_changer_v2", "New conversions should use Voice Changer v2");
+            var fingerprint = typeof(LongSpeech).GetMethod("Fingerprint", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+            Check((string)fingerprint.Invoke(null, new object[] { new SpeechProject { Text = "Checkpoint test", VoiceId = "saved" }, null, 10000 }) ==
+                "a725f41771d54ff9b743ed069da88fab7f9b1aabe2de4012eb4bd03ab832e2d6", "Keep the 1.3.2 long speech checkpoint identity");
             TestVoiceRetirement();
             using (var context = new System.Windows.Forms.ApplicationContext())
             {
@@ -264,6 +268,63 @@ namespace ElevenLabsSpeechGenerator
                 owner.Close();
             }
         }
+        private static void TestVoiceConversion()
+        {
+            var choices = VoiceConversion.Models(new List<NamedItem>());
+            Check(choices.Count == 3 && choices[0].Id == VoiceConversion.Model, "Offline conversion models");
+            Check(VoiceConversion.Models(choices).Count == 3 && choices[1].Name.Contains("deprecated"), "Keep v1 choices and avoid v2 duplicates");
+            var p = SpeechProject.ForMode(SpeechMode.VoiceChanger);
+            var defaults = new Dictionary<string, string>();
+            new VoiceConversion().AddFields(defaults);
+            Check(defaults["voice_changer_mode"] == "speech" && !defaults.ContainsKey("melody_strength") && !defaults.ContainsKey("target_accent"), "Default speech keeps the original contour and accent");
+            foreach (var invalid in new[] { new VoiceConversion { Pitch = -25 }, new VoiceConversion { Pitch = 24.01 }, new VoiceConversion { Pitch = double.NaN },
+                new VoiceConversion { Accent = "bad" }, new VoiceConversion { MelodyPercent = 101 }, new VoiceConversion { AccentPercent = -1 }, new VoiceConversion { CadencePercent = 101 } })
+            {
+                p.Conversion = invalid;
+                Reject(p.ValidateStructure, "Invalid conversion settings");
+            }
+            p.Conversion = null;
+            Exception failure = null;
+            using (var owner = new Form())
+            using (var timer = new Timer { Interval = 50 })
+            {
+                owner.Show();
+                timer.Tick += delegate
+                {
+                    timer.Stop();
+                    var f = Application.OpenForms.Cast<Form>().First(x => x.Text == "Voice settings");
+                    try
+                    {
+                        var fields = Descendants(f).Where(x => x is ComboBox || x is NumericUpDown).ToDictionary(x => x.AccessibleName);
+                        var mode = (ComboBox)fields["Performance"];
+                        var pitch = (NumericUpDown)fields["Pitch shift in semitones"];
+                        var accent = (ComboBox)fields["Target accent"];
+                        Check(mode.ContainsFocus && !pitch.Visible && accent.Visible, "Focus Performance with speech controls");
+                        foreach (var field in fields.Values.Take(6))
+                            Check(!ContextHelp.Description(field).Contains("additional description"), "Missing conversion help for " + field.AccessibleName);
+                        accent.SelectedIndex = 8;
+                        ((NumericUpDown)fields["Accent strength percent"]).Value = 65;
+                        mode.SelectedIndex = 1;
+                        Check(pitch.Visible && !accent.Visible && pitch.Minimum == -24 && pitch.Maximum == 24, "Show only singing controls");
+                        f.SelectNextControl(mode, true, true, true, false);
+                        Check(pitch.ContainsFocus, "Tab to pitch");
+                        pitch.Text = (-2.5m).ToString();
+                        f.SelectNextControl(pitch, false, true, true, false);
+                        Check(mode.ContainsFocus && pitch.Value == -2.5m && pitch.AccessibleDescription.Contains("Minus"), "Signed pitch and Shift Tab to mode");
+                        f.AcceptButton.PerformClick();
+                    }
+                    catch (Exception e) { failure = e; }
+                    finally { if (f.Visible) f.Close(); }
+                };
+                timer.Start();
+                ToolDialogs.VoiceSettings(owner, p, choices[0]);
+            }
+            if (failure != null) throw failure;
+            var saved = JsonData.Serializer().Deserialize<SpeechProject>(JsonData.Encode(p));
+            saved.ValidateStructure();
+            Check(saved.Conversion.Singing && saved.Conversion.Pitch == -2.5 && saved.Conversion.Summary().Contains("minus"), "Save the signed singing pitch");
+            Check(saved.Conversion.Accent == "south_african" && saved.Conversion.AccentPercent == 65, "Keep speech controls when switching performance");
+        }
         private static void TestCloneDialog()
         {
             Exception failure = null;
@@ -307,6 +368,7 @@ namespace ElevenLabsSpeechGenerator
             TestVersionHistoryMenu();
             TestPlaybackErrorOwnership();
             TestStartupArguments();
+            TestVoiceConversion();
             TestCloneDialog();
             count += LongSpeechTests.Run();
             TestSpeechTags();
@@ -849,7 +911,7 @@ namespace ElevenLabsSpeechGenerator
                 typeof(MainForm).GetMethod("Bind", flags).Invoke(form, null);
                 var mode = Descendants(form).OfType<System.Windows.Forms.ComboBox>().First(x => x.AccessibleName == "Mode");
                 var model = Descendants(form).OfType<System.Windows.Forms.ComboBox>().First(x => x.AccessibleName == "Model");
-                var expected = new[] { "eleven_v4", "eleven_v4", "scribe_v3", "eleven_multilingual_sts_v2", "eleven_ttv_v3", "audio_isolation", "forced_alignment", "eleven_ttv_v3" };
+                var expected = new[] { "eleven_v4", "eleven_v4", "scribe_v3", "eleven_voice_changer_v2", "eleven_ttv_v3", "audio_isolation", "forced_alignment", "eleven_ttv_v3" };
                 for (int i = 0; i < expected.Length; i++)
                 {
                     mode.SelectedIndex = i;

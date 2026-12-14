@@ -52,6 +52,8 @@ namespace ElevenLabsSpeechGenerator
         public bool RemoveNoise { get; set; }
         public List<DialogueLine> Dialogue { get; set; }
         public List<Dictionary<string, object>> Dictionaries { get; set; }
+        public VoiceConversion Conversion { get; set; }
+        internal bool UsesVoiceChangerV2 { get { return Mode == SpeechMode.VoiceChanger && ModelId == VoiceConversion.Model; } }
 
         public SpeechProject()
         {
@@ -67,7 +69,7 @@ namespace ElevenLabsSpeechGenerator
             switch (mode)
             {
                 case SpeechMode.Transcription: project.ModelId = ScribeV3; break;
-                case SpeechMode.VoiceChanger: project.ModelId = "eleven_multilingual_sts_v2"; break;
+                case SpeechMode.VoiceChanger: project.ModelId = VoiceConversion.Model; break;
                 case SpeechMode.VoiceDesign: project.ModelId = "eleven_ttv_v3"; break;
                 case SpeechMode.VoiceIsolation: project.ModelId = "audio_isolation"; break;
                 case SpeechMode.ForcedAlignment: project.ModelId = "forced_alignment"; break;
@@ -129,6 +131,7 @@ namespace ElevenLabsSpeechGenerator
 
         public void ValidateStructure()
         {
+            if (Conversion != null) Conversion.Validate();
             if (SchemaVersion != 1 || !Enum.IsDefined(typeof(SpeechMode), Mode)) throw new InvalidDataException("This is not a supported speech project.");
             if (Text == null || Filename == null || InputFile == null || VoiceId == null || ModelId == null || Language == null || Dialogue == null || Dialogue.Any(x => x == null || x.Text == null || x.VoiceId == null) || Dictionaries == null || Dictionaries.Count > 3 || Dictionaries.Any(x => x == null)) throw new InvalidDataException("The project contains missing or invalid fields.");
             if (new[] { Stability, Similarity, Style, Speed }.Any(x => double.IsNaN(x) || double.IsInfinity(x))) throw new InvalidDataException("The project contains an invalid numeric setting.");

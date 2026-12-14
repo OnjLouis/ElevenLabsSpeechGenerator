@@ -73,7 +73,7 @@ struct MainView: View {
                 }
             }
         } else if model.project.mode == .textToSpeech || model.project.mode == .voiceChanger || model.project.mode == .dialogue {
-            HStack { Button("Voice Settings...") { model.openTool(.voiceSettings) }.accessibilityHint("Adjust the settings supported by the selected model."); if model.project.mode != .voiceChanger { TextField("Language code", text: $model.project.language).frame(width: 100).accessibilityHint("Optional language code; leave blank for automatic selection.") }; if model.project.mode == .voiceChanger { Toggle("Remove Background Noise", isOn: $model.project.removeNoise).accessibilityHint("Clean background noise before converting the voice.") } }
+            HStack { Button("Voice Settings...") { model.openTool(.voiceSettings) }.accessibilityHint(model.project.usesVoiceChangerV2 ? "Choose speech or singing and adjust the performance." : "Adjust the settings supported by the selected model."); if model.project.mode != .voiceChanger { TextField("Language code", text: $model.project.language).frame(width: 100).accessibilityHint("Optional language code; leave blank for automatic selection.") }; if model.project.mode == .voiceChanger { Toggle("Remove Background Noise", isOn: $model.project.removeNoise).accessibilityHint("Clean background noise before converting the voice.") } }
         }
     }
 }

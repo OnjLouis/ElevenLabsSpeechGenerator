@@ -173,6 +173,27 @@ final class ApiTests: XCTestCase {
         }
         _ = try await api.generate(p, model: nil)
     }
+    func testSingingUploadAt48kHz() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Singing-\(UUID()).wav")
+        try Data(repeating: 0, count: 80).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        var p = SpeechProject()
+        p.mode = .voiceChanger
+        p.modelId = VoiceConversion.model
+        p.conversion = VoiceConversion(singing: true)
+        p.inputFile = file.path
+        p.voiceId = "voice-a"
+        p.outputFormat = "pcm_48000"
+        FixtureProtocol.reply = { request in
+            XCTAssertEqual(request.url?.path, "/v1/voice-changer/voice-a")
+            XCTAssertTrue(request.url?.query?.contains("output_format=pcm_48000") == true)
+            return (200, "audio/pcm", Data(repeating: 0, count: 80))
+        }
+        let response = try await api.generate(p, model: nil)
+        let wave = try SpeechService.audio(response, format: p.outputFormat, channels: 1)
+        XCTAssertEqual(Array(wave[24..<28]), [128, 187, 0, 0])
+    }
+
     func testUploadModes() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("SpeechFixture-\(UUID()).wav")
         try Data(repeating: 0, count: 80).write(to: file); defer { try? FileManager.default.removeItem(at: file) }

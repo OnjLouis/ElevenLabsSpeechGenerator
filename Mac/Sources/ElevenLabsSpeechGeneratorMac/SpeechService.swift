@@ -86,6 +86,7 @@ final class SpeechService {
             var fields = ["model_id": p.modelId]
             if p.mode == .transcription { fields["diarize"] = p.diarize ? "true" : "false"; fields["tag_audio_events"] = p.audioEvents ? "true" : "false"; fields["timestamps_granularity"] = "word"; if !p.language.isEmpty { fields["language_code"] = p.language } }
             else { fields["voice_settings"] = String(data: try JSONSerialization.data(withJSONObject: p.voiceSettings(model: model)), encoding: .utf8); fields["remove_background_noise"] = p.removeNoise ? "true" : "false" }
+            for (key, value) in try p.conversionFields() { fields[key] = value }
             return try await upload(p.mode == .transcription ? "/v1/speech-to-text" : "/v1/voice-changer/\(escape(p.voiceId))\(suffix)", fields: fields, files: [(p.mode == .transcription ? "file" : "audio", URL(fileURLWithPath: p.inputFile))], repeatedFields: p.scribeV3Fields())
         }
         let path = p.mode == .dialogue ? "/v1/text-to-dialogue" : p.mode == .voiceDesign ? "/v1/text-to-voice/design" : p.mode == .voiceRemix ? "/v1/text-to-voice/\(escape(p.voiceId))/remix" : "/v1/text-to-speech/\(escape(p.voiceId))"
@@ -120,7 +121,7 @@ final class SpeechService {
     private func send(_ method: String, path: String, body: Data? = nil, upload: URL? = nil, contentType: String = "application/json", progress: (@Sendable (String) -> Void)? = nil) async throws -> SpeechResult {
         guard !key.isEmpty, !key.contains("\r"), !key.contains("\n") else { throw SpeechError.validation("Enter a valid API key in Settings first.") }
         var r = URLRequest(url: URL(string: path, relativeTo: origin)!.absoluteURL); r.httpMethod = method; r.timeoutInterval = 600
-        r.setValue(key, forHTTPHeaderField: "xi-api-key"); r.setValue("ElevenLabs Speech Generator/1.3.2", forHTTPHeaderField: "User-Agent")
+        r.setValue(key, forHTTPHeaderField: "xi-api-key"); r.setValue("ElevenLabs Speech Generator/1.4.0", forHTTPHeaderField: "User-Agent")
         if body != nil || upload != nil { r.setValue(contentType, forHTTPHeaderField: "Content-Type") }; r.httpBody = body
         let result = try await BoundedResponse(limit: 256 * 1024 * 1024, uploadProgress: progress).receive(r, upload: upload, configuration: configuration)
         try Task.checkCancellation()

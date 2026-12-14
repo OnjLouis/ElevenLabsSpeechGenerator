@@ -39,11 +39,13 @@ struct SpeechProject: Codable, Equatable {
     var stability = 0.5, similarity = 0.75, style = 0.0, speed = 1.0
     var speakerBoost = true
     var diarize = false, audioEvents = true, removeNoise = false
+    var conversion: VoiceConversion?
     var transcriptionNumberFormat: String?
     var secondaryLanguages: String?
     var dialogue: [DialogueLine] = []
     var dictionaries: [DictionaryLocator] = []
     enum CodingKeys: String, CodingKey {
+        case conversion = "Conversion"
         case transcriptionNumberFormat = "TranscriptionNumberFormat", secondaryLanguages = "SecondaryLanguages"
         case schemaVersion = "SchemaVersion", mode = "Mode", text = "Text", filename = "Filename", inputFile = "InputFile", voiceId = "VoiceId", language = "Language", modelId = "ModelId", outputFormat = "OutputFormat", variations = "Variations", stability = "Stability", similarity = "Similarity", style = "Style", speed = "Speed", speakerBoost = "SpeakerBoost", diarize = "Diarize", audioEvents = "AudioEvents", removeNoise = "RemoveNoise", dialogue = "Dialogue", dictionaries = "Dictionaries"
     }
@@ -67,6 +69,7 @@ struct SpeechProject: Codable, Equatable {
         return fields
     }
     func validateStructure() throws {
+        try conversion?.validate()
         guard schemaVersion == 1, (1...10).contains(variations), Self.formats.contains(outputFormat), [stability, similarity, style, speed].allSatisfy(\.isFinite), (0...1).contains(stability), (0...1).contains(similarity), (0...1).contains(style), (0.25...4).contains(speed), dictionaries.count <= 3 else { throw SpeechError.validation("The project contains unsupported settings.") }
         guard dictionaries.allSatisfy({ !$0.pronunciation_dictionary_id.isEmpty && !$0.version_id.isEmpty }) else { throw SpeechError.validation("A dictionary is missing its ID or version.") }
         if modelId == "eleven_v3" || mode == .dialogue { guard [0, 0.5, 1].contains(stability) else { throw SpeechError.validation("This model needs stability of 0, 50, or 100 percent.") }; }

@@ -70,10 +70,11 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
         case .voiceDesign: return [CatalogItem(id: "eleven_ttv_v3", name: "Voice Design v3"), CatalogItem(id: "eleven_multilingual_ttv_v2", name: "Voice Design v2")]
         case .voiceRemix: return [CatalogItem(id: "eleven_ttv_v3", name: "Voice Remix")]
         case .voiceIsolation: return [CatalogItem(id: "audio_isolation", name: "Voice Isolation")]
+        case .voiceChanger: return VoiceConversion.models(models.filter { $0.data["can_do_voice_conversion"] as? Bool == true })
         case .forcedAlignment: return [CatalogItem(id: "forced_alignment", name: "Transcript Alignment")]
         default:
-            let filtered = models.filter { project.mode == .voiceChanger ? $0.data["can_do_voice_conversion"] as? Bool == true : $0.data["can_do_text_to_speech"] as? Bool == true && (project.mode != .dialogue || $0.id.hasPrefix("eleven_v3") || $0.id.hasPrefix("eleven_v4")) }
-            return filtered.isEmpty ? [CatalogItem(id: project.mode == .voiceChanger ? "eleven_multilingual_sts_v2" : "eleven_v4", name: project.mode == .voiceChanger ? "Multilingual Voice Changer v2" : "Eleven v4")] : filtered
+            let filtered = models.filter { $0.data["can_do_text_to_speech"] as? Bool == true && (project.mode != .dialogue || $0.id.hasPrefix("eleven_v3") || $0.id.hasPrefix("eleven_v4")) }
+            return filtered.isEmpty ? [CatalogItem(id: "eleven_v4", name: "Eleven v4")] : filtered
         }
     }
     var selectedModel: CatalogItem? { availableModels.first { $0.id == project.modelId } }
@@ -165,6 +166,7 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
             let warning = try VoiceGroups.generationWarning(p, voices: voices)
             if !warning.isEmpty && !confirm("Default voices expire on 31 December 2026", warning) { return }
         } catch { showResult("Cannot generate", error.localizedDescription); return }
+        if p.usesVoiceChangerV2 { confirmation = (p.conversion ?? VoiceConversion()).summary + "\n\n" + confirmation }
         if longSpeech { confirmation += "\n\nEach variation will use \(partCount) parts in your chosen format and be saved as one WAV at \(LongSpeech.sampleRate(p.outputFormat)) Hz. Verified parts from an identical unfinished job will be reused. An interrupted request already accepted by ElevenLabs may still have incurred a charge; the app does not retry it automatically." }
         guard confirm("Confirm generation", confirmation) else { return }
         stop()

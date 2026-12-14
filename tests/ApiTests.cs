@@ -129,10 +129,31 @@ namespace ElevenLabsSpeechGenerator
             Serve(c => c.Generate(p, null, path, CancellationToken.None), "application/json", Encoding.UTF8.GetBytes("{\"text\":\"Transcript\"}"), (request, body) =>
                 Check(body.Contains("scribe_v2") && !body.Contains("numbers_format") && !body.Contains("secondary_language_codes"), "Saved v2 projects must never send v3-only settings"));
             p.Mode = SpeechMode.VoiceChanger; p.ModelId = "eleven_multilingual_sts_v2"; path = Path.Combine(folder, "changed.wav");
+            p.Conversion = new VoiceConversion { Singing = true, Pitch = -2.5, Accent = "south_african", AccentPercent = 65, MelodyPercent = 50, CadencePercent = 100 };
             Serve(c => c.Generate(p, null, path, CancellationToken.None), "audio/pcm", new byte[40], (request, body) =>
             {
+                Check(!body.Contains("voice_changer_mode") && !body.Contains("pitch_shift_semitones") && !body.Contains("accent_strength"), "Saved v1 conversions must omit v2 controls");
                 Check(request.Contains("/v1/voice-changer/voice-a?"), "Wrong conversion endpoint"); Check(body.Contains("name=\"audio\"") && body.Contains("name=\"voice_settings\"") && body.Contains("remove_background_noise"), "Missing conversion fields");
             });
+            var oldFormat = p.OutputFormat;
+            p.ModelId = VoiceConversion.Model; p.OutputFormat = "pcm_48000";
+            path = Path.Combine(folder, "singing.wav");
+            Serve(c => c.Generate(p, null, path, CancellationToken.None), "audio/pcm", new byte[40], (request, body) =>
+            {
+                Check(request.Contains("/v1/voice-changer/voice-a?output_format=pcm_48000") && body.Contains("eleven_voice_changer_v2"), "Singing endpoint and model");
+                Check(body.Contains("name=\"voice_changer_mode\"\r\n\r\nsinging") && body.Contains("name=\"pitch_shift_semitones\"\r\n\r\n-2.5"), "Singing and signed decimal transposition");
+                Check(!body.Contains("_strength") && !body.Contains("target_accent"), "Singing must omit speech controls");
+            });
+            Check(BitConverter.ToInt32(File.ReadAllBytes(path), 24) == 48000, "Converted PCM must be a 48 kHz WAV");
+            p.Conversion.Singing = false;
+            path = Path.Combine(folder, "speaking.wav");
+            Serve(c => c.Generate(p, null, path, CancellationToken.None), "audio/pcm", new byte[40], (request, body) =>
+            {
+                Check(body.Contains("name=\"voice_changer_mode\"\r\n\r\nspeech") && !body.Contains("pitch_shift_semitones"), "Speech must omit transposition");
+                Check(body.Contains("name=\"target_accent\"\r\n\r\nsouth_african") && body.Contains("name=\"accent_strength\"\r\n\r\n0.65"), "Chosen accent and strength");
+                Check(body.Contains("name=\"melody_strength\"\r\n\r\n0.5") && body.Contains("name=\"cadence_strength\"\r\n\r\n1\r\n"), "Converted melody and cadence");
+            });
+            p.OutputFormat = oldFormat; p.Conversion = null;
             p.Mode = SpeechMode.VoiceDesign; p.Text = "A warm British adult narrator."; p.ModelId = "eleven_ttv_v3";
             Serve(c => { var result = c.Generate(p, null, path, CancellationToken.None); Check(result.File == null && result.Json.Contains("previews"), "Voice design must return previews"); }, "application/json", Encoding.UTF8.GetBytes("{\"previews\":[]}"), (request, body) => Check(request.Contains("/v1/text-to-voice/design?") && JsonData.Bool(JsonData.Object(body), "auto_generate_text"), "Voice design request changed"));
             p.Mode = SpeechMode.VoiceRemix;

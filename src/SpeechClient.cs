@@ -69,6 +69,7 @@ namespace ElevenLabsSpeechGenerator
                 else
                 {
                     path = "/v1/voice-changer/" + Uri.EscapeDataString(p.VoiceId) + suffix; files.Add(new UploadFile("audio", p.InputFile));
+                    if (p.UsesVoiceChangerV2) (p.Conversion ?? new VoiceConversion()).AddFields(fields);
                     fields["voice_settings"] = JsonData.Encode(p.VoiceSettings(model)); fields["remove_background_noise"] = p.RemoveNoise ? "true" : "false";
                 }
                 return Send("POST", path, null, fields.Concat(p.ScribeV3Fields()), files, p.Mode == SpeechMode.Transcription ? null : output, channels, token);

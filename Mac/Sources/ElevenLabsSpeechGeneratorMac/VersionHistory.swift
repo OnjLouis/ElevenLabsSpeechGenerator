@@ -3,6 +3,10 @@ import AppKit
 @MainActor
 enum VersionHistory {
     static let text = """
+    1.4.0
+
+    Voice Changer v2 converts speech and singing. Shift the key for singing or adjust accent, melody and cadence for speech. Saved projects keep their selected model.
+
     1.3.2
 
     Generation warns about Default voices through 31 December 2026. Missing or retired voices stop generation before credits are spent, including in dialogue.
