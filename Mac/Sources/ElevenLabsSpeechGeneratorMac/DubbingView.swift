@@ -30,7 +30,7 @@ struct DubbingView: View {
             }.disabled(locked)
             KeyboardTextView(text: $model.dubbingStatus, editable: false, accessibilityLabel: "Dubbing status", accessibilityHelp: "Progress, saved project information and errors for this job.", onTab: { NSApp.keyWindow?.selectNextKeyView(nil) }, onBackTab: { NSApp.keyWindow?.selectPreviousKeyView(nil) }, onReady: { _ in }).frame(minHeight: 120)
             HStack {
-                Button(model.dubbingJob.projectId.isEmpty ? "Start Dubbing" : "Resume Job", action: model.startDubbing).disabled(model.busy).keyboardShortcut(.return, modifiers: .command).accessibilityHint("Command+Enter. Confirm a paid new dubbing project, or resume this saved job without creating another.")
+                Button(model.dubbingJob.projectId.isEmpty ? "Start Dubbing" : "Resume Job", action: model.startDubbing).disabled(model.busy).keyboardShortcut(.return, modifiers: .command).accessibilityHint("Command+Enter. Confirm a paid new Dubbing v2.5 project, or resume this saved job without creating another.")
                 Button("Open Job...", action: model.openDubbingJob).disabled(model.busy).accessibilityHint("Open a saved dubbing job to check progress or download its output again.")
                 Button("New Job") { model.dubbingJob = DubbingJob(); model.dubbingStatus = "Ready." }.disabled(model.busy).accessibilityHint("Start a separate job without deleting the existing saved project.")
             }

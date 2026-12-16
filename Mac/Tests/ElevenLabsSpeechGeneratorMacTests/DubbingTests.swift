@@ -5,8 +5,10 @@ final class DubbingTests: XCTestCase {
     func testJobRoundTripAndResumeSafety() throws {
         var job = DubbingJob(); job.useUrl = true; job.sourceUrl = "https://example.invalid/source.mp3"; job.targetLanguage = "es"
         try job.validate(creating: true)
+        XCTAssertEqual(try job.submissionFields()["model_id"], "dubbing_v2.5")
         job.projectId = "proj_test"; job.languageId = "lang_test"
         XCTAssertThrowsError(try job.validate(creating: true)); try job.validate(creating: false)
+        XCTAssertThrowsError(try job.submissionFields())
         let saved = try JSONDecoder().decode(DubbingJob.self, from: SpeechFiles.json(job))
         XCTAssertEqual(saved.projectId, job.projectId); XCTAssertEqual(saved.targetLanguage, "es")
         XCTAssertFalse(DubbingJob.validId("../../escape")); XCTAssertFalse(DubbingJob.validId("project\n"))

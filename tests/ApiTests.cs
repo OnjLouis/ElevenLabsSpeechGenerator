@@ -75,7 +75,7 @@ namespace ElevenLabsSpeechGenerator
             Serve(c => new DubbingService(c).Create(dub, CancellationToken.None), "application/json", Encoding.UTF8.GetBytes("{\"project_id\":\"proj_test\",\"language_ids\":[\"lang_test\"],\"status\":\"queued\"}"), (request, body) =>
             {
                 Check(request.StartsWith("POST /v1/dubbing/project "), "Dubbing must use the current project API.");
-                Check(body.Contains("dubbing_v2") && body.Contains("target_language") && body.Contains("source_url") && !body.Contains("name=\"file\"") && !body.Contains("source_language"), "Dubbing URL or automatic-language payload changed.");
+                Check(body.Contains("name=\"model_id\"\r\n\r\ndubbing_v2.5\r\n") && body.Contains("target_language") && body.Contains("source_url") && !body.Contains("name=\"file\"") && !body.Contains("source_language"), "Dubbing URL or automatic-language payload changed.");
             });
             Check(dub.ProjectId == "proj_test" && dub.LanguageId == "lang_test", "Dubbing IDs must be retained for safe resume.");
             dub.Save(folder); var reopened = DubbingJob.Read(Path.Combine(folder, "proj_test.dubbing.json"));
@@ -154,13 +154,13 @@ namespace ElevenLabsSpeechGenerator
                 Check(body.Contains("name=\"melody_strength\"\r\n\r\n0.5") && body.Contains("name=\"cadence_strength\"\r\n\r\n1\r\n"), "Converted melody and cadence");
             });
             p.OutputFormat = oldFormat; p.Conversion = null;
-            p.Mode = SpeechMode.VoiceDesign; p.Text = "A warm British adult narrator."; p.ModelId = "eleven_ttv_v3";
-            Serve(c => { var result = c.Generate(p, null, path, CancellationToken.None); Check(result.File == null && result.Json.Contains("previews"), "Voice design must return previews"); }, "application/json", Encoding.UTF8.GetBytes("{\"previews\":[]}"), (request, body) => Check(request.Contains("/v1/text-to-voice/design?") && JsonData.Bool(JsonData.Object(body), "auto_generate_text"), "Voice design request changed"));
+            p.Mode = SpeechMode.VoiceDesign; p.Text = "A warm British adult narrator."; p.ModelId = "eleven_ttv_v4";
+            Serve(c => { var result = c.Generate(p, null, path, CancellationToken.None); Check(result.File == null && result.Json.Contains("previews"), "Voice design must return previews"); }, "application/json", Encoding.UTF8.GetBytes("{\"previews\":[]}"), (request, body) => Check(request.Contains("/v1/text-to-voice/design?") && JsonData.String(JsonData.Object(body), "model_id") == "eleven_ttv_v4" && JsonData.Bool(JsonData.Object(body), "auto_generate_text"), "Voice design request changed"));
             p.Mode = SpeechMode.VoiceRemix;
             Serve(c => c.Generate(p, null, path, CancellationToken.None), "application/json", Encoding.UTF8.GetBytes("{\"previews\":[]}"), (request, body) =>
             {
                 var d = JsonData.Object(body); Check(request.Contains("/v1/text-to-voice/voice-a/remix?"), "Wrong voice remix endpoint");
-                Check(JsonData.String(d, "voice_description") == p.Text && !d.ContainsKey("model_id"), "Voice remix must use the documented instruction schema");
+                Check(JsonData.String(d, "voice_description") == p.Text && JsonData.String(d, "model_id") == "eleven_ttv_v4", "Voice remix must use the documented instruction schema");
             });
             p.Mode = SpeechMode.ForcedAlignment; p.Text = "Hello world";
             Serve(c => c.Generate(p, null, null, CancellationToken.None), "application/json", Encoding.UTF8.GetBytes("{\"words\":[{\"text\":\"Hello\",\"start\":0,\"end\":1},{\"text\":\"world\",\"start\":1,\"end\":2}]}"), (request, body) =>

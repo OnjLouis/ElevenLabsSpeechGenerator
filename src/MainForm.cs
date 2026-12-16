@@ -202,10 +202,10 @@ namespace ElevenLabsSpeechGenerator
         {
             var list = models.Where(x => project.Mode == SpeechMode.VoiceChanger ? JsonData.Bool(x.Data, "can_do_voice_conversion") : JsonData.Bool(x.Data, "can_do_text_to_speech")).ToList();
             if (project.Mode == SpeechMode.Transcription) list = new List<NamedItem> { new NamedItem { Id = SpeechProject.ScribeV3, Name = "Scribe v3" }, new NamedItem { Id = "scribe_v2", Name = "Scribe v2" }, new NamedItem { Id = "scribe_v1", Name = "Scribe v1" } };
-            else if (project.Mode == SpeechMode.VoiceDesign) list = new List<NamedItem> { new NamedItem { Id = "eleven_ttv_v3", Name = "Voice Design v3" }, new NamedItem { Id = "eleven_multilingual_ttv_v2", Name = "Voice Design v2" } };
+            else if (project.Mode == SpeechMode.VoiceDesign) list = new List<NamedItem> { new NamedItem { Id = SpeechProject.VoicePreviewV4, Name = "Voice Design v4" }, new NamedItem { Id = "eleven_ttv_v3", Name = "Voice Design v3" }, new NamedItem { Id = "eleven_multilingual_ttv_v2", Name = "Voice Design v2" } };
             else if (project.Mode == SpeechMode.VoiceIsolation) list = new List<NamedItem> { new NamedItem { Id = "audio_isolation", Name = "Voice Isolation" } };
             else if (project.Mode == SpeechMode.ForcedAlignment) list = new List<NamedItem> { new NamedItem { Id = "forced_alignment", Name = "Transcript Alignment" } };
-            else if (project.Mode == SpeechMode.VoiceRemix) list = new List<NamedItem> { new NamedItem { Id = "eleven_ttv_v3", Name = "Voice Remix" } };
+            else if (project.Mode == SpeechMode.VoiceRemix) list = new List<NamedItem> { new NamedItem { Id = SpeechProject.VoicePreviewV4, Name = "Voice Remix v4" }, new NamedItem { Id = "eleven_ttv_v3", Name = "Voice Remix v3" } };
             else if (project.Mode == SpeechMode.Dialogue) list = list.Where(x => x.Id.StartsWith("eleven_v3") || x.Id.StartsWith("eleven_v4")).ToList();
             if (project.Mode == SpeechMode.VoiceChanger) list = VoiceConversion.Models(list);
             if (list.Count == 0) list.Add(new NamedItem { Id = "eleven_v4", Name = "Eleven v4" });
@@ -307,6 +307,7 @@ namespace ElevenLabsSpeechGenerator
             catch (InvalidDataException ex) { Ui.Result(this, "Cannot generate", ex.Message); return; }
             bool single = project.Mode != SpeechMode.TextToSpeech && project.Mode != SpeechMode.Dialogue && project.Mode != SpeechMode.VoiceChanger;
             var confirmation = "Generate " + (single ? 1 : project.Variations * parts) + " " + mode.Text.ToLowerInvariant() + " request(s)? This sends your text or audio to ElevenLabs and may spend credits.";
+            if (project.Mode == SpeechMode.VoiceDesign || project.Mode == SpeechMode.VoiceRemix) confirmation += "\r\n\r\nModel: " + model.Text + ".";
             if (project.UsesVoiceChangerV2) confirmation = (project.Conversion ?? new VoiceConversion()).Summary() + "\r\n\r\n" + confirmation;
             if (warning.Length > 0 && MessageBox.Show(this, warning, "Default voices expire on 31 December 2026",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;

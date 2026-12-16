@@ -62,6 +62,20 @@ namespace ElevenLabsSpeechGenerator
             var fingerprint = typeof(LongSpeech).GetMethod("Fingerprint", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
             Check((string)fingerprint.Invoke(null, new object[] { new SpeechProject { Text = "Checkpoint test", VoiceId = "saved" }, null, 10000 }) ==
                 "a725f41771d54ff9b743ed069da88fab7f9b1aabe2de4012eb4bd03ab832e2d6", "Keep the 1.3.2 long speech checkpoint identity");
+            foreach (var mode in new[] { SpeechMode.VoiceDesign, SpeechMode.VoiceRemix })
+            {
+                var preview = SpeechProject.ForMode(mode);
+                Check(preview.ModelId == "eleven_ttv_v4", "New voice previews should use v4");
+                foreach (var id in new[] { "eleven_ttv_v3", "eleven_ttv_v4" })
+                {
+                    preview.ModelId = id;
+                    var reopened = JsonData.Serializer().Deserialize<SpeechProject>(JsonData.Encode(preview));
+                    Check(JsonData.String(reopened.JsonBody(null), "model_id") == id, "Preserve the chosen voice preview model");
+                }
+            }
+            foreach (var error in new[] { "{\"detail\":{\"status\":\"copyrighted_material_detected\"}}", "{\"detail\":{\"code\":\"copyrighted_material_detected\",\"message\":\"Rejected\"}}", "{\"code\":\"copyrighted_material_detected\"}" })
+                Check(SpeechClient.ExtractErrorMessage(error).Contains("copyrighted material"), "Describe a singing copyright rejection in plain language");
+            Check(SpeechClient.ExtractErrorMessage("{\"detail\":{\"status\":\"other\",\"message\":\"Original error\"}}") == "Original error", "Keep other service messages");
             TestVoiceRetirement();
             using (var context = new System.Windows.Forms.ApplicationContext())
             {
@@ -911,7 +925,7 @@ namespace ElevenLabsSpeechGenerator
                 typeof(MainForm).GetMethod("Bind", flags).Invoke(form, null);
                 var mode = Descendants(form).OfType<System.Windows.Forms.ComboBox>().First(x => x.AccessibleName == "Mode");
                 var model = Descendants(form).OfType<System.Windows.Forms.ComboBox>().First(x => x.AccessibleName == "Model");
-                var expected = new[] { "eleven_v4", "eleven_v4", "scribe_v3", "eleven_voice_changer_v2", "eleven_ttv_v3", "audio_isolation", "forced_alignment", "eleven_ttv_v3" };
+                var expected = new[] { "eleven_v4", "eleven_v4", "scribe_v3", "eleven_voice_changer_v2", "eleven_ttv_v4", "audio_isolation", "forced_alignment", "eleven_ttv_v4" };
                 for (int i = 0; i < expected.Length; i++)
                 {
                     mode.SelectedIndex = i;

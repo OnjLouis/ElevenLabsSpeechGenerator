@@ -3,6 +3,10 @@ import AppKit
 @MainActor
 enum VersionHistory {
     static let text = """
+    1.4.1
+
+    New dubbing jobs use Dubbing v2.5. New Voice Design and Voice Remix projects use v4. Saved projects keep their model. Voice Changer explains when ElevenLabs detects copyrighted material in a recording.
+
     1.4.0
 
     Voice Changer v2 converts speech and singing. Shift the key for singing or adjust accent, melody and cadence for speech. Saved projects keep their selected model.

@@ -43,6 +43,7 @@ namespace ElevenLabsSpeechGenerator
         public double Speed { get; set; }
         public bool SpeakerBoost { get; set; }
         public string Language { get; set; }
+        internal const string VoicePreviewV4 = "eleven_ttv_v4";
         public const string ScribeV3 = "scribe_v3";
         public string TranscriptionNumberFormat { get; set; }
         public string SecondaryLanguages { get; set; }
@@ -70,10 +71,10 @@ namespace ElevenLabsSpeechGenerator
             {
                 case SpeechMode.Transcription: project.ModelId = ScribeV3; break;
                 case SpeechMode.VoiceChanger: project.ModelId = VoiceConversion.Model; break;
-                case SpeechMode.VoiceDesign: project.ModelId = "eleven_ttv_v3"; break;
+                case SpeechMode.VoiceDesign: project.ModelId = VoicePreviewV4; break;
                 case SpeechMode.VoiceIsolation: project.ModelId = "audio_isolation"; break;
                 case SpeechMode.ForcedAlignment: project.ModelId = "forced_alignment"; break;
-                case SpeechMode.VoiceRemix: project.ModelId = "eleven_ttv_v3"; break;
+                case SpeechMode.VoiceRemix: project.ModelId = VoicePreviewV4; break;
             }
             return project;
         }
@@ -144,7 +145,7 @@ namespace ElevenLabsSpeechGenerator
             var body = new Dictionary<string, object>();
             if (Mode == SpeechMode.VoiceDesign || Mode == SpeechMode.VoiceRemix)
             {
-                body["voice_description"] = Text; body["auto_generate_text"] = true; if (Mode == SpeechMode.VoiceDesign) body["model_id"] = ModelId;
+                body["voice_description"] = Text; body["auto_generate_text"] = true; body["model_id"] = ModelId;
                 return body;
             }
             body["model_id"] = ModelId;

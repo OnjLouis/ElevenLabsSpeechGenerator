@@ -18,7 +18,7 @@ struct MainView: View {
                 Button("Refresh Voices", action: model.loadCatalog).accessibilityHint("Reload voices and models from your account.")
             }.disabled(model.busy)
             HStack {
-                Picker("Model", selection: $model.project.modelId) { ForEach(model.availableModels) { Text($0.name).tag($0.id) } }.accessibilityHint("Choose the speech model.")
+                Picker("Model", selection: $model.project.modelId) { ForEach(model.availableModels) { Text($0.name).tag($0.id) } }.accessibilityHint("Choose the model. New Voice Design and Voice Remix projects use v4.")
                 if model.project.mode.choosesFormat {
                     Picker("Output Format", selection: $model.project.outputFormat) { ForEach(SpeechProject.formats, id: \.self) { Text($0).tag($0) } }.accessibilityHint("Choose MP3 or a PCM WAV sample rate. Some formats require a higher subscription tier.")
                     VariationsField(count: $model.project.variations)

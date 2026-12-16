@@ -155,20 +155,21 @@ final class ApiTests: XCTestCase {
         _ = try await api.generate(p, model: nil)
     }
     func testDesignRequest() async throws {
-        var p = SpeechProject(); p.mode = .voiceDesign; p.modelId = "eleven_ttv_v3"; p.text = "A warm British adult narrator."
+        var p = SpeechProject(); p.mode = .voiceDesign; p.modelId = "eleven_ttv_v4"; p.text = "A warm British adult narrator."
         FixtureProtocol.reply = { r in
             XCTAssertEqual(r.url?.path, "/v1/text-to-voice/design")
             let d = try JSONSerialization.jsonObject(with: FixtureProtocol.body(r)) as! [String: Any]; XCTAssertEqual(d["auto_generate_text"] as? Bool, true)
+            XCTAssertEqual(d["model_id"] as? String, "eleven_ttv_v4")
             return (200, "application/json", Data("{\"previews\":[]}".utf8))
         }
         let result = try await api.generate(p, model: nil); XCTAssertTrue(result.contentType.contains("json"))
     }
     func testRemixRequest() async throws {
-        var p = SpeechProject(); p.mode = .voiceRemix; p.voiceId = "voice-a"; p.text = "Make this voice warmer."
+        var p = SpeechProject(); p.mode = .voiceRemix; p.modelId = "eleven_ttv_v4"; p.voiceId = "voice-a"; p.text = "Make this voice warmer."
         FixtureProtocol.reply = { r in
             XCTAssertEqual(r.url?.path, "/v1/text-to-voice/voice-a/remix")
             let d = try JSONSerialization.jsonObject(with: FixtureProtocol.body(r)) as! [String: Any]
-            XCTAssertEqual(d["voice_description"] as? String, p.text); XCTAssertNil(d["model_id"])
+            XCTAssertEqual(d["voice_description"] as? String, p.text); XCTAssertEqual(d["model_id"] as? String, "eleven_ttv_v4")
             return (200, "application/json", Data("{\"previews\":[]}".utf8))
         }
         _ = try await api.generate(p, model: nil)
@@ -251,6 +252,14 @@ final class ApiTests: XCTestCase {
         do { _ = try await DubbingService(api: api).wait(job, folder: FileManager.default.temporaryDirectory, progress: { _ in }, persist: { _ in }); XCTFail("Failure ignored") }
         catch { XCTAssertTrue(error.localizedDescription.contains("fixture failure")) }
         XCTAssertEqual(FixtureProtocol.calls, 2)
+    }
+    func testSingingCopyrightError() async {
+        for body in [#"{"detail":{"status":"copyrighted_material_detected"}}"#, #"{"detail":{"code":"copyrighted_material_detected","message":"Rejected"}}"#, #"{"code":"copyrighted_material_detected"}"#] {
+            FixtureProtocol.reply = { _ in (400, "application/json", Data(body.utf8)) }
+            do { _ = try await api.post("/v1/voice-changer/voice-a", body: [:]); XCTFail("Error accepted") }
+            catch { XCTAssertTrue(error.localizedDescription.contains("copyrighted material")) }
+        }
+        XCTAssertEqual(FixtureProtocol.calls, 3)
     }
     func testErrorNotRetried() async {
         FixtureProtocol.reply = { _ in (500, "application/json", Data("{\"detail\":{\"message\":\"Fixture failure\"}}".utf8)) }

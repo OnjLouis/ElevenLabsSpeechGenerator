@@ -67,8 +67,7 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
     private var supportedModels: [CatalogItem] {
         switch project.mode {
         case .transcription: return [CatalogItem(id: SpeechProject.scribeV3, name: "Scribe v3"), CatalogItem(id: "scribe_v2", name: "Scribe v2"), CatalogItem(id: "scribe_v1", name: "Scribe v1")]
-        case .voiceDesign: return [CatalogItem(id: "eleven_ttv_v3", name: "Voice Design v3"), CatalogItem(id: "eleven_multilingual_ttv_v2", name: "Voice Design v2")]
-        case .voiceRemix: return [CatalogItem(id: "eleven_ttv_v3", name: "Voice Remix")]
+        case .voiceDesign, .voiceRemix: return project.mode.previewModels
         case .voiceIsolation: return [CatalogItem(id: "audio_isolation", name: "Voice Isolation")]
         case .voiceChanger: return VoiceConversion.models(models.filter { $0.data["can_do_voice_conversion"] as? Bool == true })
         case .forcedAlignment: return [CatalogItem(id: "forced_alignment", name: "Transcript Alignment")]
@@ -108,7 +107,7 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
         let creating = dubbingJob.projectId.isEmpty
         do { try dubbingJob.validate(creating: creating); try SpeechFiles.validateOutputFolder(preferences.outputFolder) }
         catch { showResult("Cannot start dubbing", error.localizedDescription); return }
-        if creating && !confirm("Confirm automatic dubbing", "Send this recording to ElevenLabs and translate it into \(dubbingJob.targetLanguage)? You must have the necessary rights and speaker consent. Creating the project spends credits, even before output is ready. Stopping local monitoring does not cancel that charge.") { return }
+        if creating && !confirm("Confirm automatic dubbing", "Use ElevenLabs Dubbing v2.5 to translate this recording into \(dubbingJob.targetLanguage)? You must have the necessary rights and speaker consent. Creating the project spends credits, even before output is ready. Stopping local monitoring does not cancel that charge.") { return }
         run("Automatic dubbing") {
             defer { self.refreshBalance() }
             let service = DubbingService(api: try self.service())
@@ -166,6 +165,7 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
             let warning = try VoiceGroups.generationWarning(p, voices: voices)
             if !warning.isEmpty && !confirm("Default voices expire on 31 December 2026", warning) { return }
         } catch { showResult("Cannot generate", error.localizedDescription); return }
+        if p.mode.previewsVoice, let name = selectedModel?.name { confirmation += "\n\nModel: \(name)." }
         if p.usesVoiceChangerV2 { confirmation = (p.conversion ?? VoiceConversion()).summary + "\n\n" + confirmation }
         if longSpeech { confirmation += "\n\nEach variation will use \(partCount) parts in your chosen format and be saved as one WAV at \(LongSpeech.sampleRate(p.outputFormat)) Hz. Verified parts from an identical unfinished job will be reused. An interrupted request already accepted by ElevenLabs may still have incurred a charge; the app does not retry it automatically." }
         guard confirm("Confirm generation", confirmation) else { return }

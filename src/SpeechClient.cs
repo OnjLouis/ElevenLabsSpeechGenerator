@@ -203,7 +203,19 @@ namespace ElevenLabsSpeechGenerator
         }
         public static string ExtractErrorMessage(string text)
         {
-            try { var d = JsonData.Object(text); object v; if (d.TryGetValue("detail", out v)) { var detail = v as Dictionary<string, object>; return detail != null ? JsonData.String(detail, "message") : Convert.ToString(v); } return JsonData.String(d, "message"); }
+            try
+            {
+                var root = JsonData.Object(text);
+                object value;
+                root.TryGetValue("detail", out value);
+                var detail = value as Dictionary<string, object>;
+                const string copyrightCode = "copyrighted_material_detected";
+                if (value as string == copyrightCode || new[] { root, detail }.Any(item => item != null &&
+                    new[] { "status", "code", "error_code" }.Any(key => JsonData.String(item, key) == copyrightCode)))
+                    return "ElevenLabs detected copyrighted material in this recording. Choose an original recording that you have permission to use.";
+                if (detail != null) return JsonData.String(detail, "message");
+                return value == null ? JsonData.String(root, "message") : Convert.ToString(value);
+            }
             catch { return "The service rejected this request."; }
         }
     }

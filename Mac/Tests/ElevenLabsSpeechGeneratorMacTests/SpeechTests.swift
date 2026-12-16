@@ -46,10 +46,23 @@ final class SpeechTests: XCTestCase {
         p.text = "Hello world"; XCTAssertNoThrow(try p.validate(limit: 675000))
         XCTAssertTrue(SpeechFiles.subtitles([["start": 0.0, "end": 1.0, "text": "Hello"], ["start": 1.0, "end": 2.0, "text": "world"]], separateWords: true).contains("Hello world"))
     }
+    func testVoicePreviewChoicesAndSavedProjects() throws {
+        XCTAssertEqual(SpeechMode.voiceDesign.previewModels.map(\.id), ["eleven_ttv_v4", "eleven_ttv_v3", "eleven_multilingual_ttv_v2"])
+        XCTAssertEqual(SpeechMode.voiceRemix.previewModels.map(\.id), ["eleven_ttv_v4", "eleven_ttv_v3"])
+        for mode in [SpeechMode.voiceDesign, .voiceRemix] {
+            for item in mode.previewModels {
+                var project = SpeechProject()
+                project.mode = mode
+                project.modelId = item.id
+                let saved = try JSONDecoder().decode(SpeechProject.self, from: JSONEncoder().encode(project))
+                XCTAssertEqual(saved.body(model: nil)["model_id"] as? String, item.id)
+            }
+        }
+    }
     func testRemixRequiresVoiceAndPreservesInstructions() {
         var p = SpeechProject(); p.mode = .voiceRemix; p.modelId = "eleven_ttv_v3"; p.text = "Make the voice warmer."
         XCTAssertThrowsError(try p.validate(limit: 1000)); p.voiceId = "voice-a"; XCTAssertNoThrow(try p.validate(limit: 1000))
-        XCTAssertEqual(p.body(model: nil)["voice_description"] as? String, p.text); XCTAssertNil(p.body(model: nil)["model_id"])
+        XCTAssertEqual(p.body(model: nil)["voice_description"] as? String, p.text); XCTAssertEqual(p.body(model: nil)["model_id"] as? String, "eleven_ttv_v3")
     }
     func testOutputFolderValidation() { XCTAssertThrowsError(try SpeechFiles.validateOutputFolder("")); XCTAssertThrowsError(try SpeechFiles.validateOutputFolder("relative")); XCTAssertNoThrow(try SpeechFiles.validateOutputFolder("/Users/example/Music/Speech")) }
     func testDialogueSchema() { var p = SpeechProject(); p.mode = .dialogue; p.dialogue = [DialogueLine(voiceId: "v", voiceName: "Voice", text: "Hi")]; XCTAssertNotNil(p.body(model: nil)["settings"]); XCTAssertNil(p.body(model: nil)["voice_settings"]); XCTAssertNoThrow(try p.validate(limit: 10000)); p.dialogue[0].text = String(repeating: "x", count: 2001); XCTAssertThrowsError(try p.validate(limit: 10000)) }

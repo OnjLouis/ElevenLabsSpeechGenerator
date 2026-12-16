@@ -12,6 +12,13 @@ enum SpeechMode: Int, Codable, CaseIterable, Identifiable {
     var needsAudio: Bool { self == .transcription || self == .voiceChanger || self == .voiceIsolation || self == .forcedAlignment }
     var needsVoice: Bool { self == .textToSpeech || self == .voiceChanger || self == .voiceRemix }
     var choosesFormat: Bool { self == .textToSpeech || self == .dialogue || self == .voiceChanger }
+    var previewModels: [CatalogItem] {
+        guard previewsVoice else { return [] }
+        let label = self == .voiceDesign ? "Voice Design" : "Voice Remix"
+        var models = [CatalogItem(id: "eleven_ttv_v4", name: label + " v4"), CatalogItem(id: "eleven_ttv_v3", name: label + " v3")]
+        if self == .voiceDesign { models.append(CatalogItem(id: "eleven_multilingual_ttv_v2", name: "Voice Design v2")) }
+        return models
+    }
     var previewsVoice: Bool { self == .voiceDesign || self == .voiceRemix }
 }
 
@@ -104,8 +111,7 @@ struct SpeechProject: Codable, Equatable {
         return settings
     }
     func body(model: CatalogItem?) -> [String: Any] {
-        if mode == .voiceDesign { return ["voice_description": text, "auto_generate_text": true, "model_id": modelId] }
-        if mode == .voiceRemix { return ["voice_description": text, "auto_generate_text": true] }
+        if mode.previewsVoice { return ["voice_description": text, "auto_generate_text": true, "model_id": modelId] }
         var b: [String: Any] = ["model_id": modelId]
         if mode == .dialogue { b["inputs"] = dialogue.map { ["text": $0.text, "voice_id": $0.voiceId] }; b["settings"] = ["stability": stability] }
         else { b["text"] = text; b["voice_settings"] = voiceSettings(model: model) }

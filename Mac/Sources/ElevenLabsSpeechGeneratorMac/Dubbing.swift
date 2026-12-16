@@ -9,6 +9,14 @@ struct DubbingJob: Codable {
         case schemaVersion = "SchemaVersion", inputFile = "InputFile", sourceUrl = "SourceUrl", useUrl = "UseUrl", sourceLanguage = "SourceLanguage", targetLanguage = "TargetLanguage", name = "Name", projectId = "ProjectId", languageId = "LanguageId", outputFile = "OutputFile"
     }
     static func validId(_ id: String) -> Bool { id.range(of: #"\A[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) != nil }
+    func submissionFields() throws -> [String: String] {
+        try validate(creating: true)
+        var fields = ["model_id": "dubbing_v2.5", "target_language": targetLanguage]
+        if !name.isEmpty { fields["reference"] = name }
+        if !sourceLanguage.isEmpty { fields["source_language"] = sourceLanguage }
+        if useUrl { fields["source_url"] = sourceUrl }
+        return fields
+    }
     func validate(creating: Bool) throws {
         guard schemaVersion == 1, name.count <= 500,
               targetLanguage.range(of: #"\A[a-z]{2,3}(-[A-Za-z0-9]{2,8})*\z"#, options: .regularExpression) != nil,
@@ -42,11 +50,7 @@ final class DubbingService {
     let api: SpeechService
     init(api: SpeechService) { self.api = api }
     func submit(_ input: DubbingJob) async throws -> DubbingJob {
-        try input.validate(creating: true)
-        var fields = ["model_id": "dubbing_v2", "target_language": input.targetLanguage]
-        if !input.name.isEmpty { fields["reference"] = input.name }
-        if !input.sourceLanguage.isEmpty { fields["source_language"] = input.sourceLanguage }
-        if input.useUrl { fields["source_url"] = input.sourceUrl }
+        let fields = try input.submissionFields()
         let response = try await api.upload(Self.projectPath, fields: fields, files: input.useUrl ? [] : [("file", URL(fileURLWithPath: input.inputFile))])
         let data = try Self.object(response.data)
         var job = input; job.projectId = data["project_id"] as? String ?? ""; job.languageId = (data["language_ids"] as? [String])?.first ?? ""

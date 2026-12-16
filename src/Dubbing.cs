@@ -69,7 +69,7 @@ namespace ElevenLabsSpeechGenerator
         internal void Create(DubbingJob job, CancellationToken token)
         {
             job.Validate(true);
-            var fields = new Dictionary<string, string> { { "model_id", "dubbing_v2" }, { "target_language", job.TargetLanguage } };
+            var fields = new Dictionary<string, string> { { "model_id", "dubbing_v2.5" }, { "target_language", job.TargetLanguage } };
             if (job.Name.Length > 0) fields["reference"] = job.Name;
             if (job.SourceLanguage.Length > 0) fields["source_language"] = job.SourceLanguage;
             var files = new List<UploadFile>();
