@@ -900,6 +900,21 @@ namespace ElevenLabsSpeechGenerator
         }
         private static void TestModeDefaults()
         {
+            using (var lips = new LipsyncForm(new SpeechClient("fixture-not-a-key"), AppPaths.AppFolder, "movie.mp4", "dub.flac", false))
+            {
+                lips.Show(); System.Windows.Forms.Application.DoEvents();
+                CheckHelpCoverage(lips);
+                var controls = Descendants(lips).ToArray();
+                var fields = controls.OfType<System.Windows.Forms.TextBox>().ToArray();
+                Check(fields.First(x => x.AccessibleName == "Source video").Focused, "Lipsync should focus the video field");
+                Check(fields.First(x => x.AccessibleName == "Replacement audio").Text == "dub.flac", "Carry the selected dub into Lipsync");
+                var status = fields.First(x => x.AccessibleName == "Lipsync status");
+                Check(status.TabStop && status.ReadOnly && status.Multiline, "Keyboard-readable Lipsync status");
+                var keys = controls.Where(x => x.Text.Contains("&")).Select(x => char.ToLowerInvariant(x.Text[x.Text.IndexOf('&') + 1])).ToArray();
+                Check(keys.Distinct().Count() == keys.Length, "Lipsync mnemonic collision");
+                Check(!controls.OfType<System.Windows.Forms.Button>().First(x => x.Text == "Stop &waiting").Enabled, "Cannot stop idle Lipsync");
+                lips.Close();
+            }
             using (var dubbing = new DubbingForm(new SpeechClient("fixture-not-a-key"), AppPaths.AppFolder, path => { }))
             {
                 dubbing.Show(); System.Windows.Forms.Application.DoEvents();

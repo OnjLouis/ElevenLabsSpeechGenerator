@@ -85,6 +85,58 @@ final class ApiTests: XCTestCase {
         FixtureProtocol.reportedCreditCost = nil
     }
     override func tearDown() { session.invalidateAndCancel(); FixtureProtocol.reply = nil }
+    func testLipsyncJobs() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let video = folder.appendingPathComponent("test.mp4")
+        try Data("video sample".utf8).write(to: video)
+        let input = LipsyncInput(video: video.path, audio: "https://example.invalid/dub.wav")
+        let request = try input.parts()
+        XCTAssertEqual(request.files.first?.0, "video_file")
+        XCTAssertEqual(request.fields["audio_url"], input.audio)
+        XCTAssertEqual(request.fields["model_id"], "eleven_lipsync_v1")
+        XCTAssertThrowsError(try LipsyncInput(video: "http://example.invalid/a").parts())
+        XCTAssertThrowsError(try LipsyncInput(video: "https://user:key@example.invalid/a").parts())
+        XCTAssertEqual(try LipsyncInput(video: "https://example.invalid/movie").parts().fields.count, 2)
+        FixtureProtocol.reply = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.path, "/v1/lipsync")
+            return (200, "application/json", Data(#"{"lipsync_id":"lipsync_example","status":"processing"}"#.utf8))
+        }
+        let job = try await input.submit(api)
+        try job.save(to: folder)
+        let saved = try LipsyncJob.read(folder.appendingPathComponent("Last.lipsync.json"))
+        XCTAssertEqual(saved.id, "lipsync_example")
+        XCTAssertFalse(try String(contentsOf: folder.appendingPathComponent("Last.lipsync.json")).contains("https"))
+        FixtureProtocol.reply = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            XCTAssertEqual(request.url?.path, "/v1/lipsync/lipsync_example")
+            return (200, "application/json", Data(#"{"status":"completed","outputs":{"synced_video":"https://example.invalid/result.mp4"}}"#.utf8))
+        }
+        let result = try await saved.check(api)
+        XCTAssertEqual(result.url?.lastPathComponent, "result.mp4")
+        XCTAssertEqual(FixtureProtocol.calls, 2)
+        let mp4 = Data("0000ftypisomfixture".utf8)
+        FixtureProtocol.reply = { request in
+            XCTAssertNil(request.value(forHTTPHeaderField: "xi-api-key"))
+            return (200, "video/mp4", mp4)
+        }
+        let destination = folder.appendingPathComponent("out.mp4")
+        let downloaded = try await DubbingDownload().receive(XCTUnwrap(result.url), output: destination, configuration: session.configuration)
+        XCTAssertEqual(try Data(contentsOf: downloaded), mp4)
+        XCTAssertEqual(try Data(contentsOf: video), Data("video sample".utf8))
+        for status in ["preparing", "queued", "processing"] {
+            XCTAssertNil(try LipsyncJob.result(["status": status]).url)
+        }
+        for status in ["failed", "rejected", "unknown", "completed"] {
+            XCTAssertThrowsError(try LipsyncJob.result(["status": status, "outputs": ["synced_video": "http://example.invalid/v"]]))
+        }
+        XCTAssertThrowsError(try LipsyncJob(id: "../x").save(to: folder))
+        XCTAssertThrowsError(try DubbingDownload.mediaExtension(Data("not a video!".utf8), video: true))
+        XCTAssertEqual(try DubbingDownload.mediaExtension(Data("0000ftypisom".utf8), video: true), ".mp4")
+    }
+
     func testTextToSpeechKeepsReportedCost() async throws {
         FixtureProtocol.reportedCreditCost = "21"
         FixtureProtocol.reply = { request in

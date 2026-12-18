@@ -115,17 +115,24 @@ final class DubbingDownload: NSObject, URLSessionDataDelegate, @unchecked Sendab
         if header.count >= 12 && String(decoding: header.prefix(4), as: UTF8.self) == "RIFF" && String(decoding: header[8..<12], as: UTF8.self) == "WAVE" { return ".wav" }
         throw SpeechError.response("The server did not return supported lossless audio (WAV or FLAC).")
     }
-    func receive(_ url: URL, output: URL) async throws -> URL {
-        guard url.scheme == "https", url.user == nil, url.password == nil else { throw SpeechError.validation("A secure audio URL is required.") }
+    static func mediaExtension(_ header: Data, video: Bool) throws -> String {
+        guard video else { return try losslessExtension(header) }
+        guard header.count >= 12, header.dropFirst(4).prefix(4) == Data("ftyp".utf8) else {
+            throw SpeechError.response("The server did not return an MP4 video.")
+        }
+        return ".mp4"
+    }
+    func receive(_ url: URL, output: URL, configuration: URLSessionConfiguration = .ephemeral) async throws -> URL {
+        guard url.scheme == "https", url.user == nil, url.password == nil else { throw SpeechError.validation("A secure media URL is required.") }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<URL, Error>) in
                 lock.lock(); defer { lock.unlock() }
                 if cancelled { continuation.resume(throwing: CancellationError()); return }
                 let partial = output.appendingPathExtension(UUID().uuidString + ".partial")
                 do {
-                    guard FileManager.default.createFile(atPath: partial.path, contents: nil) else { throw SpeechError.response("Could not create the audio download.") }
+                    guard FileManager.default.createFile(atPath: partial.path, contents: nil) else { throw SpeechError.response("Could not create the media download.") }
                     writer = try FileHandle(forWritingTo: partial); self.partial = partial; self.output = output; self.continuation = continuation
-                    let config = URLSessionConfiguration.ephemeral; config.timeoutIntervalForResource = 600
+                    let config = configuration; config.timeoutIntervalForResource = 600
                     let session = URLSession(configuration: config, delegate: self, delegateQueue: nil); self.session = session
                     // This request deliberately has no account credentials or saved cookies.
                     let task = session.dataTask(with: url); self.task = task; task.resume()
@@ -133,13 +140,13 @@ final class DubbingDownload: NSObject, URLSessionDataDelegate, @unchecked Sendab
             }
         } onCancel: { self.lock.lock(); self.cancelled = true; let task = self.task; self.lock.unlock(); task?.cancel() }
     }
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(request.url?.scheme == "https" ? request : nil) }
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(request.url?.scheme == "https" && request.url?.user == nil && request.url?.password == nil ? request : nil) }
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), response.url?.scheme == "https", response.expectedContentLength <= 1024 * 1024 * 1024 else { failure = SpeechError.response("The audio download failed or exceeded 1 GB."); completionHandler(.cancel); return }
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), response.url?.scheme == "https", response.expectedContentLength <= 1024 * 1024 * 1024 else { failure = SpeechError.response("The media download failed or exceeded 1 GB."); completionHandler(.cancel); return }
         completionHandler(.allow)
     }
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        do { total += data.count; guard total <= 1024 * 1024 * 1024 else { throw SpeechError.response("The dubbed audio exceeds the 1 GB download limit.") }; try writer?.write(contentsOf: data) }
+        do { total += data.count; guard total <= 1024 * 1024 * 1024 else { throw SpeechError.response("The media exceeds the 1 GB download limit.") }; try writer?.write(contentsOf: data) }
         catch { failure = error; dataTask.cancel() }
     }
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
@@ -148,9 +155,9 @@ final class DubbingDownload: NSObject, URLSessionDataDelegate, @unchecked Sendab
         do {
             try writer?.synchronize(); try writer?.close(); writer = nil
             if cancelled { throw CancellationError() }; if let failure { throw failure }; if let error { throw error }
-            guard let partial, let output, total >= 12 else { throw SpeechError.response("The audio download is empty or incomplete.") }
+            guard let partial, let output, total >= 12 else { throw SpeechError.response("The media download is empty or incomplete.") }
             let reader = try FileHandle(forReadingFrom: partial); let header = try reader.read(upToCount: 12) ?? Data(); try reader.close()
-            let ext = try Self.losslessExtension(header)
+            let ext = try Self.mediaExtension(header, video: output.pathExtension == "mp4")
             let target = output.pathExtension == String(ext.dropFirst()) ? output : SpeechFiles.next(folder: output.deletingLastPathComponent(), stem: output.deletingPathExtension().lastPathComponent, ext: ext)
             try FileManager.default.moveItem(at: partial, to: target); continuation?.resume(returning: target)
         } catch { try? writer?.close(); writer = nil; continuation?.resume(throwing: error) }

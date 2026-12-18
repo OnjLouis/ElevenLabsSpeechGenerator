@@ -29,6 +29,7 @@ namespace ElevenLabsSpeechGenerator
         private readonly Button browse;
         private readonly Button open;
         private readonly Button fresh;
+        private readonly Button lipsync;
         private readonly Button close;
         internal DubbingForm(SpeechClient client, string outputFolder, Action<string> completed, bool completionSound = false)
         {
@@ -51,7 +52,9 @@ namespace ElevenLabsSpeechGenerator
             start = Ui.Button("Start &dubbing", async () => await Start()); start.AccessibleDescription = "Ctrl+Enter. Create a paid dubbing project after confirmation, or resume the saved project without creating another.";
             cancel = Ui.Button("Stop &waiting", () => { if (operation != null) operation.Cancel(); }); cancel.AccessibleDescription = "Stop local monitoring. ElevenLabs may continue and charge for an accepted job. Resume retrieves the same job.";
             open = Ui.Button("Open &job...", OpenJob); fresh = Ui.Button("N&ew job", NewJob); close = Ui.Button("&Close", Close);
-            buttons.Controls.AddRange(new Control[] { start, cancel, open, fresh, close }); r = root.RowCount++; root.Controls.Add(buttons, 0, r); root.SetColumnSpan(buttons, 2); Controls.Add(root); CancelButton = close;
+            lipsync = Ui.Button("&Lipsync...", OpenLipsync);
+            lipsync.AccessibleDescription = "Match a video to this dub or another recording. Opens a separate paid tool without submitting anything.";
+            buttons.Controls.AddRange(new Control[] { start, cancel, open, fresh, lipsync, close }); r = root.RowCount++; root.Controls.Add(buttons, 0, r); root.SetColumnSpan(buttons, 2); Controls.Add(root); CancelButton = close;
             sourceType.SelectedIndexChanged += delegate { browse.Enabled = operation == null && job.ProjectId.Length == 0 && sourceType.SelectedIndex == 0; };
             FormClosing += delegate(object sender, FormClosingEventArgs e) { if (operation != null) { e.Cancel = true; closeWhenStopped = true; operation.Cancel(); } };
             var last = Path.Combine(jobsFolder, "Last.dubbing.json");
@@ -71,7 +74,16 @@ namespace ElevenLabsSpeechGenerator
         {
             bool editable = !busy && job.ProjectId.Length == 0;
             sourceType.Enabled = source.Enabled = name.Enabled = from.Enabled = to.Enabled = editable; browse.Enabled = editable && sourceType.SelectedIndex == 0;
-            start.Text = job.ProjectId.Length > 0 ? "&Resume job" : "Start &dubbing"; start.Enabled = open.Enabled = fresh.Enabled = !busy; cancel.Enabled = busy;
+            start.Text = job.ProjectId.Length > 0 ? "&Resume job" : "Start &dubbing"; start.Enabled = open.Enabled = fresh.Enabled = lipsync.Enabled = !busy; cancel.Enabled = busy;
+        }
+        private void OpenLipsync()
+        {
+            var video = source.Text.Trim().Trim('"');
+            Uri uri;
+            var path = Uri.TryCreate(video, UriKind.Absolute, out uri) ? uri.AbsolutePath : video;
+            if (!new[] { ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v" }.Any(ext => path.EndsWith(ext, StringComparison.OrdinalIgnoreCase))) video = "";
+            using (var form = new LipsyncForm(client, outputFolder, video, job.OutputFile, completionSound)) form.ShowDialog(this);
+            lipsync.Focus();
         }
         private void Choose() { using (var panel = new OpenFileDialog { Filter = "Audio and video|*.wav;*.mp3;*.m4a;*.flac;*.ogg;*.mp4;*.mov;*.mkv;*.webm|All files|*.*" }) if (panel.ShowDialog(this) == DialogResult.OK) { source.Text = panel.FileName; if (name.Text.Length == 0) name.Text = Path.GetFileNameWithoutExtension(panel.FileName); } }
         private void OpenJob() { Directory.CreateDirectory(jobsFolder); using (var panel = new OpenFileDialog { InitialDirectory = jobsFolder, Filter = "Dubbing jobs|*.dubbing.json" }) if (panel.ShowDialog(this) == DialogResult.OK) try { job = DubbingJob.Read(panel.FileName); Bind(); } catch (Exception ex) { Ui.Result(this, "Could not open job", ex.Message); } }

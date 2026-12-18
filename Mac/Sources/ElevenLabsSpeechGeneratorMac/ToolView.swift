@@ -17,7 +17,7 @@ struct ToolView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.headline)
             content
-            HStack { Spacer(); if model.busy { Button("Cancel Request", action: model.cancel).accessibilityHint("Cancel the active request.") }; Button("Close") { model.tool = nil }.disabled(model.busy).keyboardShortcut(.cancelAction).accessibilityHint("Close this window.") }
+            HStack { Spacer(); if model.busy { Button(kind == .dubbing ? "Stop Waiting" : "Cancel Request", action: model.cancel).accessibilityHint(kind == .dubbing ? "Stop monitoring. Accepted jobs may continue and spend credits." : "Cancel the active request.") }; Button("Close") { model.tool = nil }.disabled(model.busy).keyboardShortcut(.cancelAction).accessibilityHint("Close this window.") }
         }.padding(20).onAppear { lines = model.project.dialogue; selectedLine = lines.first?.id }
             .onChange(of: lines.map(\.text)) { _, _ in updateTagLimit() }
             .onChange(of: selectedLine) { _, _ in updateTagLimit() }

@@ -4,7 +4,19 @@ import SwiftUI
 struct DubbingView: View {
     @ObservedObject var model: AppModel
     private var locked: Bool { model.busy || !model.dubbingJob.projectId.isEmpty }
+    @State private var showingLipsync = false
+    @FocusState private var lipsyncButton: Bool
     var body: some View {
+        if showingLipsync {
+            LipsyncView(model: model) {
+                showingLipsync = false
+                DispatchQueue.main.async { lipsyncButton = true }
+            }
+        } else {
+            dubbing
+        }
+    }
+    private var dubbing: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 12) {
                 Toggle("Use a Public HTTPS URL", isOn: $model.dubbingJob.useUrl).accessibilityHint("Choose an online recording instead of a local file. Nothing is uploaded until you confirm Start Dubbing.")
@@ -32,7 +44,9 @@ struct DubbingView: View {
             HStack {
                 Button(model.dubbingJob.projectId.isEmpty ? "Start Dubbing" : "Resume Job", action: model.startDubbing).disabled(model.busy).keyboardShortcut(.return, modifiers: .command).accessibilityHint("Command+Enter. Confirm a paid new Dubbing v2.5 project, or resume this saved job without creating another.")
                 Button("Open Job...", action: model.openDubbingJob).disabled(model.busy).accessibilityHint("Open a saved dubbing job to check progress or download its output again.")
-                Button("New Job") { model.dubbingJob = DubbingJob(); model.dubbingStatus = "Ready." }.disabled(model.busy).accessibilityHint("Start a separate job without deleting the existing saved project.")
+                Button("Lipsync...") { showingLipsync = true }.focused($lipsyncButton).disabled(model.busy)
+                    .accessibilityHint("Match a video to this dub or another recording. Opens a separate paid tool without submitting anything.")
+                Button("New Job") { model.dubbingJob = DubbingJob(); model.lipsyncJob = nil; model.dubbingStatus = "Ready." }.disabled(model.busy).accessibilityHint("Start a separate job without deleting the existing saved project.")
             }
         }.onAppear {
             if model.dubbingJob.projectId.isEmpty {

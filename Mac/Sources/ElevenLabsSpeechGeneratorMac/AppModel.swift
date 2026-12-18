@@ -20,6 +20,8 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
     @Published var selectedCatalog: Set<String> = []
     @Published var search = ""
     @Published var sharedVoices = false
+    @Published var lipsyncJob: LipsyncJob?
+    @Published var lipsyncStatus = "Ready."
     @Published var dubbingJob = DubbingJob()
     @Published var dubbingStatus = "Ready."
     @Published var cloneStatus = "Ready. Add samples and confirm consent before creating a voice."
@@ -102,6 +104,47 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
         }
     }
     func cancel() { task?.cancel() }
+    func startLipsync(_ input: LipsyncInput) {
+        guard !busy else { return }
+        let existing = lipsyncJob
+        let folder = URL(fileURLWithPath: preferences.outputFolder).appendingPathComponent("Lipsync")
+        do {
+            if existing == nil { _ = try input.parts() }
+            try SpeechFiles.validateOutputFolder(preferences.outputFolder)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: LipsyncJob.folder, withIntermediateDirectories: true)
+        } catch { showResult("Cannot start Lipsync", error.localizedDescription); return }
+        if existing == nil {
+            let audio = input.audio.isEmpty ? "Use the video's own audio" : input.audio
+            guard confirm("Confirm paid Lipsync", "Video: \(input.video)\nAudio: \(audio)\n\nSend these sources to ElevenLabs? Confirm you have permission and speaker consent. Lipsync spends credits separately from dubbing, based on video duration and resolution. 4K costs 1.5 times the standard rate. Stopping does not cancel an accepted job or its charge.") else { return }
+        }
+        run("Lipsync") {
+            let api = try self.service()
+            defer { self.refreshBalance() }
+            do {
+                let job: LipsyncJob
+                if let existing { job = existing }
+                else {
+                    self.lipsyncStatus = "Submitting video to ElevenLabs."
+                    job = try await input.submit(api)
+                    self.lipsyncJob = job
+                }
+                self.lipsyncStatus = "Lipsync job: \(job.id)"
+                try job.save()
+                let output = try await job.wait(api, folder: folder) { self.lipsyncStatus += "\nStatus: " + $0 }
+                self.lipsyncStatus += "\nLipsync complete. Saved \(output.path)"
+                self.log("Lipsync complete. Saved \(output.lastPathComponent).")
+                if self.preferences.completionSound { NSSound(named: "Glass")?.play() }
+                self.showResult("Lipsync complete", "Saved \(output.path)")
+            } catch {
+                let advice = self.lipsyncJob == nil ? "Check ElevenLabs before submitting again. An interrupted upload may already have been accepted." : "Resume checks the same job without submitting another."
+                self.lipsyncStatus += "\n\(error.localizedDescription)\n" + advice
+                if Task.isCancelled { throw CancellationError() }
+                throw SpeechError.response(error.localizedDescription + "\n" + advice)
+            }
+        }
+    }
+
     func startDubbing() {
         guard !busy else { return }
         let creating = dubbingJob.projectId.isEmpty
@@ -119,6 +162,7 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
                 }
                 let folder = URL(fileURLWithPath: self.preferences.outputFolder).appendingPathComponent("Dubbing").appendingPathComponent(SpeechFiles.stem(self.dubbingJob.targetLanguage))
                 self.dubbingJob = try await service.wait(self.dubbingJob, folder: folder, progress: { self.dubbingStatus += "\n" + $0 }, persist: { self.dubbingJob = $0; try $0.save() })
+                self.lipsyncJob = nil
                 let item = OutputItem(url: URL(fileURLWithPath: self.dubbingJob.outputFile)); self.addOutput(item.url)
                 self.dubbingStatus += "\nDubbing complete. Saved \(item.url.path)."; self.log("Dubbing complete. Saved \(item.url.lastPathComponent).")
                 if let app = NSApp { NSAccessibility.post(element: app.keyWindow ?? app, notification: .announcementRequested, userInfo: [.announcement: "Dubbing complete", .priority: NSAccessibilityPriorityLevel.high.rawValue]) }
@@ -132,7 +176,7 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
     }
     func openDubbingJob() {
         guard !busy else { return }; let panel = NSOpenPanel(); panel.directoryURL = DubbingJob.folder; panel.allowedContentTypes = [.json]
-        if panel.runModal() == .OK, let url = panel.url { do { dubbingJob = try DubbingJob.read(url); dubbingStatus = "Saved project: \(dubbingJob.projectId). Resume checks the existing job without creating another." } catch { showResult("Could not open job", error.localizedDescription) } }
+        if panel.runModal() == .OK, let url = panel.url { do { dubbingJob = try DubbingJob.read(url); lipsyncJob = nil; dubbingStatus = "Saved project: \(dubbingJob.projectId). Resume checks the existing job without creating another." } catch { showResult("Could not open job", error.localizedDescription) } }
     }
     func loadCatalog() {
         guard (try? KeychainStore.read()) != nil else { return }

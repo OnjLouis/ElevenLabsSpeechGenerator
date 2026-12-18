@@ -138,9 +138,16 @@ namespace ElevenLabsSpeechGenerator
             if (header.Length >= 12 && System.Text.Encoding.ASCII.GetString(header, 0, 4) == "RIFF" && System.Text.Encoding.ASCII.GetString(header, 8, 4) == "WAVE") return ".wav";
             throw new InvalidDataException("The server did not return supported lossless audio (WAV or FLAC).");
         }
+        internal static string MediaExtension(byte[] header, bool video)
+        {
+            if (!video) return LosslessExtension(header);
+            if (header.Length < 12 || System.Text.Encoding.ASCII.GetString(header, 4, 4) != "ftyp")
+                throw new InvalidDataException("The server did not return an MP4 video.");
+            return ".mp4";
+        }
         internal static string Download(Uri uri, string output, CancellationToken token)
         {
-            if (uri.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(uri.UserInfo)) throw new InvalidDataException("A secure audio URL is required.");
+            if (uri.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(uri.UserInfo)) throw new InvalidDataException("A secure media URL is required.");
             var partial = output + "." + Guid.NewGuid().ToString("N") + ".partial";
             try
             {
@@ -157,11 +164,11 @@ namespace ElevenLabsSpeechGenerator
                 {
                     if (response.ResponseUri.Scheme != Uri.UriSchemeHttps) throw new InvalidDataException("The download redirected to an insecure address.");
                     var buffer = new byte[65536]; long total = 0; int n;
-                    while ((n = stream.Read(buffer, 0, buffer.Length)) > 0) { token.ThrowIfCancellationRequested(); total += n; if (total > 1024L * 1024 * 1024) throw new InvalidDataException("The dubbed audio exceeds the 1 GB download limit."); file.Write(buffer, 0, n); }
-                    if (total < 12) throw new InvalidDataException("The dubbed audio is empty or incomplete."); file.Flush(true);
+                    while ((n = stream.Read(buffer, 0, buffer.Length)) > 0) { token.ThrowIfCancellationRequested(); total += n; if (total > 1024L * 1024 * 1024) throw new InvalidDataException("The media exceeds the 1 GB download limit."); file.Write(buffer, 0, n); }
+                    if (total < 12) throw new InvalidDataException("The media is empty or incomplete."); file.Flush(true);
                 }
                 }
-                using (var file = File.OpenRead(partial)) { var header = new byte[12]; file.Read(header, 0, 12); var ext = LosslessExtension(header); if (Path.GetExtension(output) != ext) output = FileNames.Next(Path.GetDirectoryName(output), Path.GetFileNameWithoutExtension(output), ext); }
+                using (var file = File.OpenRead(partial)) { var header = new byte[12]; file.Read(header, 0, 12); var ext = MediaExtension(header, Path.GetExtension(output) == ".mp4"); if (Path.GetExtension(output) != ext) output = FileNames.Next(Path.GetDirectoryName(output), Path.GetFileNameWithoutExtension(output), ext); }
                 token.ThrowIfCancellationRequested(); File.Move(partial, output); return output;
             }
             catch { token.ThrowIfCancellationRequested(); throw; }

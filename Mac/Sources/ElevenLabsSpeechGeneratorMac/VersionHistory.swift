@@ -3,6 +3,10 @@ import AppKit
 @MainActor
 enum VersionHistory {
     static let text = """
+    1.5.0
+
+    Automatic Dubbing now includes Lipsync. Match the people speaking in a video to a finished dub, another recording or the original soundtrack. Save the result as an MP4. Lipsync uses additional credits.
+
     1.4.1
 
     New dubbing jobs use Dubbing v2.5. New Voice Design and Voice Remix projects use v4. Saved projects keep their model. Voice Changer explains when ElevenLabs detects copyrighted material in a recording.

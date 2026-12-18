@@ -71,6 +71,33 @@ namespace ElevenLabsSpeechGenerator
             });
             Check(renameVoice.Name == "Original", "The API operation must leave local metadata untouched until its caller confirms success.");
             Serve(c => { bool renameRejected = false; try { VoiceNames.Rename(c, renameVoice, "Renamed", CancellationToken.None); } catch (InvalidDataException) { renameRejected = true; } Check(renameRejected, "An unconfirmed rename must be rejected."); }, "application/json", Encoding.UTF8.GetBytes("{\"status\":\"unexpected\"}"), null);
+            var clip = Path.Combine(folder, "clip.mp4"); File.WriteAllText(clip, "test video");
+            var lips = new LipsyncInput(clip, "https://example.invalid/dub.wav");
+            LipsyncJob synced = null;
+            Serve(c => synced = lips.Submit(c, CancellationToken.None), "application/json", Encoding.UTF8.GetBytes("{\"lipsync_id\":\"lipsync_test\",\"status\":\"preparing\"}"), (request, body) => {
+                Check(request.StartsWith("POST /v1/lipsync ") && body.Contains("name=\"video_file\"") && body.Contains("test video"), "Lipsync video upload");
+                Check(body.Contains("name=\"audio_url\"") && body.Contains("eleven_lipsync_v1") && !body.Contains("target_language"), "Lipsync replacement audio and model");
+            });
+            synced.Save(folder);
+            var savedLips = LipsyncJob.Read(Path.Combine(folder, "Last.lipsync.json"));
+            Check(savedLips.Id == "lipsync_test" && !File.ReadAllText(Path.Combine(folder, "Last.lipsync.json")).Contains("https"), "Save only Lipsync job identity");
+            string lipState;
+            Serve(c => Check(savedLips.Check(c, CancellationToken.None, out lipState).AbsolutePath == "/out.mp4", "Lipsync output"), "application/json", Encoding.UTF8.GetBytes("{\"status\":\"completed\",\"outputs\":{\"synced_video\":\"https://example.invalid/out.mp4\"}}"), (request, body) => Check(request.StartsWith("GET /v1/lipsync/lipsync_test "), "Resume must not resubmit"));
+            foreach (var pending in new[] { "preparing", "queued", "processing" })
+                Check(LipsyncJob.Result("{\"status\":\"" + pending + "\"}", out lipState) == null, "Pending Lipsync state");
+            foreach (var invalid in new[] { "failed", "rejected", "unknown", "completed" }) {
+                bool refused = false;
+                try { LipsyncJob.Result("{\"status\":\"" + invalid + "\",\"outputs\":{\"synced_video\":\"http://example.invalid/v\"}}", out lipState); }
+                catch (InvalidDataException) { refused = true; }
+                Check(refused, "Refuse invalid Lipsync status or download");
+            }
+            foreach (var bad in new[] { "http://example.invalid/v", "https://user:pass@example.invalid/v", "" }) {
+                bool refused = false; try { new LipsyncInput(bad, ""); } catch (InvalidDataException) { refused = true; }
+                Check(refused, "Refuse unsafe Lipsync source");
+            }
+            Check(DubbingService.MediaExtension(Encoding.ASCII.GetBytes("0000ftypisom"), true) == ".mp4", "Lipsync MP4 header");
+            bool badVideo = false; try { DubbingService.MediaExtension(Encoding.ASCII.GetBytes("not a video!"), true); } catch (InvalidDataException) { badVideo = true; }
+            Check(badVideo, "Reject invalid MP4 header");
             var dub = new DubbingJob { UseUrl = true, SourceUrl = "https://example.invalid/source.mp3", TargetLanguage = "es", Name = "Test dub" };
             Serve(c => new DubbingService(c).Create(dub, CancellationToken.None), "application/json", Encoding.UTF8.GetBytes("{\"project_id\":\"proj_test\",\"language_ids\":[\"lang_test\"],\"status\":\"queued\"}"), (request, body) =>
             {
