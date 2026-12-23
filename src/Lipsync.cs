@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -74,7 +75,12 @@ namespace ElevenLabsSpeechGenerator
         internal Uri Check(SpeechClient client, CancellationToken token, out string state)
         {
             Validate();
-            return Result(client.Get("/v1/lipsync/" + Id, token), out state);
+            try { return Result(client.Get("/v1/lipsync/" + Id, token), out state); }
+            catch (ElevenLabsApiException ex)
+            {
+                if (ex.StatusCode != System.Net.HttpStatusCode.NotFound) throw;
+                throw new InvalidDataException("ElevenLabs could not find this Lipsync job. Check the job ID and account. Jobs normally expire 48 hours after finishing. Any MP4 you already saved is still on your computer.", ex);
+            }
         }
 
         internal static Uri Result(string json, out string state)
@@ -95,6 +101,12 @@ namespace ElevenLabsSpeechGenerator
                     if (!Uri.TryCreate(JsonData.String(value as Dictionary<string, object>, "synced_video"), UriKind.Absolute, out uri) ||
                         uri.Scheme != Uri.UriSchemeHttps || string.IsNullOrEmpty(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo))
                         throw new InvalidDataException("The job did not provide a secure video download.");
+                    var expiry = JsonData.String(data, "expires_at");
+                    DateTimeOffset date;
+                    if (DateTimeOffset.TryParseExact(expiry, new[] { "yyyy-MM-dd'T'HH:mm:ssK", "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK" },
+                        CultureInfo.InvariantCulture, DateTimeStyles.None, out date) &&
+                        (expiry.EndsWith("Z", StringComparison.Ordinal) || expiry.LastIndexOfAny(new[] { '+', '-' }) > 18))
+                        state += ". This job expires " + date.LocalDateTime.ToString("f", CultureInfo.CurrentCulture) + " local time.";
                     return uri;
                 default: throw new InvalidDataException("Unrecognised Lipsync status.");
             }

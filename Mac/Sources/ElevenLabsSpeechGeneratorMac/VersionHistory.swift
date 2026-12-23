@@ -3,6 +3,10 @@ import AppKit
 @MainActor
 enum VersionHistory {
     static let text = """
+    1.5.1
+
+    Dialogue now reports credits used, including custom voice charges. Voice Library explains when your workspace blocks a voice. Automatic Dubbing explains source length and music checks. Lipsync shows when a completed job expires.
+
     1.5.0
 
     Automatic Dubbing now includes Lipsync. Match the people speaking in a video to a finished dub, another recording or the original soundtrack. Save the result as an MP4. Lipsync uses additional credits.

@@ -112,10 +112,16 @@ final class ApiTests: XCTestCase {
         FixtureProtocol.reply = { request in
             XCTAssertEqual(request.httpMethod, "GET")
             XCTAssertEqual(request.url?.path, "/v1/lipsync/lipsync_example")
-            return (200, "application/json", Data(#"{"status":"completed","outputs":{"synced_video":"https://example.invalid/result.mp4"}}"#.utf8))
+            return (200, "application/json", Data(#"{"status":"completed","expires_at":"2027-01-15T10:30:00.123+01:00","outputs":{"synced_video":"https://example.invalid/result.mp4"}}"#.utf8))
         }
         let result = try await saved.check(api)
         XCTAssertEqual(result.url?.lastPathComponent, "result.mp4")
+        let expiry = try XCTUnwrap(ISO8601DateFormatter().date(from: "2027-01-15T09:30:00Z"))
+        XCTAssertTrue(result.state.contains(expiry.formatted(date: .long, time: .shortened)))
+        for value in [NSNull(), "invalid", "2027-01-15"] as [Any] {
+            let job = try LipsyncJob.result(["status": "completed", "expires_at": value, "outputs": ["synced_video": "https://example.invalid/video"]])
+            XCTAssertEqual(job.state, "completed")
+        }
         XCTAssertEqual(FixtureProtocol.calls, 2)
         let mp4 = Data("0000ftypisomfixture".utf8)
         FixtureProtocol.reply = { request in
@@ -196,7 +202,33 @@ final class ApiTests: XCTestCase {
         }
         let r = try await api.generate(p, model: nil); XCTAssertEqual(r.requestId, "fixture"); XCTAssertEqual(r.data, Data("ID3fixture".utf8))
     }
+    func testSourceChecks() async throws {
+        FixtureProtocol.reply = { _ in (400, "application/json", Data(#"{"detail":{"code":"source_too_short"}}"#.utf8)) }
+        do { _ = try await api.get("/v1/dubbing/project/test"); XCTFail("Accepted short source") }
+        catch { XCTAssertTrue(error.localizedDescription.contains("half a second")) }
+        for (code, message) in [("source_too_short", "half a second"), ("copyrighted_material_detected", "copyrighted material")] {
+            XCTAssertThrowsError(try DubbingService.checkFailure(["status": "failed", "error": ["code": code, "message": "Rejected"]], title: "Dubbing")) {
+                XCTAssertTrue($0.localizedDescription.contains(message))
+            }
+        }
+    }
+    func testSharedVoiceRestriction() {
+        var voice = CatalogItem(id: "voice", name: "Example", data: ["add_blocked_reason": "custom_rates_disabled_by_workspace"])
+        XCTAssertTrue(voice.voiceDetails.contains("custom rate"))
+        voice.data["add_blocked_reason"] = NSNull()
+        XCTAssertEqual(voice.voiceDetails, "Voice ID: voice")
+    }
+    func testExpiredLipsyncLookup() async throws {
+        FixtureProtocol.reply = { request in
+            XCTAssertEqual(request.httpMethod, "GET")
+            return (404, "application/json", Data("{}".utf8))
+        }
+        do { _ = try await LipsyncJob(id: "expired").check(api); XCTFail("Missing job") }
+        catch { XCTAssertTrue(error.localizedDescription.contains("48 hours")) }
+        XCTAssertEqual(FixtureProtocol.calls, 1)
+    }
     func testDialogueRequest() async throws {
+        FixtureProtocol.reportedCreditCost = "32.5"
         var p = SpeechProject(); p.mode = .dialogue; p.dialogue = [DialogueLine(voiceId: "voice-a", voiceName: "A", text: "Hi")]
         FixtureProtocol.reply = { r in
             XCTAssertEqual(r.url?.path, "/v1/text-to-dialogue")
@@ -204,7 +236,8 @@ final class ApiTests: XCTestCase {
             XCTAssertNotNil(d["inputs"]); XCTAssertNotNil(d["settings"]); XCTAssertNil(d["voice_settings"])
             return (200, "audio/mpeg", Data([1, 2]))
         }
-        _ = try await api.generate(p, model: nil)
+        let result = try await api.generate(p, model: nil)
+        XCTAssertEqual(result.reportedCredits, 32.5)
     }
     func testDesignRequest() async throws {
         var p = SpeechProject(); p.mode = .voiceDesign; p.modelId = "eleven_ttv_v4"; p.text = "A warm British adult narrator."

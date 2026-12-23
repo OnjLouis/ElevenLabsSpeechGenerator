@@ -137,10 +137,11 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
                 if self.preferences.completionSound { NSSound(named: "Glass")?.play() }
                 self.showResult("Lipsync complete", "Saved \(output.path)")
             } catch {
-                let advice = self.lipsyncJob == nil ? "Check ElevenLabs before submitting again. An interrupted upload may already have been accepted." : "Resume checks the same job without submitting another."
-                self.lipsyncStatus += "\n\(error.localizedDescription)\n" + advice
+                var message = error.localizedDescription
+                if self.lipsyncJob == nil { message += "\nCheck ElevenLabs before submitting again. An interrupted upload may already have been accepted." }
+                self.lipsyncStatus += "\n" + message
                 if Task.isCancelled { throw CancellationError() }
-                throw SpeechError.response(error.localizedDescription + "\n" + advice)
+                throw SpeechError.response(message)
             }
         }
     }
@@ -150,7 +151,7 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
         let creating = dubbingJob.projectId.isEmpty
         do { try dubbingJob.validate(creating: creating); try SpeechFiles.validateOutputFolder(preferences.outputFolder) }
         catch { showResult("Cannot start dubbing", error.localizedDescription); return }
-        if creating && !confirm("Confirm automatic dubbing", "Use ElevenLabs Dubbing v2.5 to translate this recording into \(dubbingJob.targetLanguage)? You must have the necessary rights and speaker consent. Creating the project spends credits, even before output is ready. Stopping local monitoring does not cancel that charge.") { return }
+        if creating && !confirm("Confirm automatic dubbing", "Use ElevenLabs Dubbing v2.5 to translate this recording into \(dubbingJob.targetLanguage)? You must have the necessary rights and speaker consent. Use a recording at least half a second long. On non-Enterprise plans, ElevenLabs blocks dubs if it detects licensed copyrighted music. Creating the project spends credits, even before output is ready. Stopping local monitoring does not cancel that charge.") { return }
         run("Automatic dubbing") {
             defer { self.refreshBalance() }
             let service = DubbingService(api: try self.service())
@@ -221,7 +222,7 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
             var reportedCredits: [Decimal?] = []
             func generate(_ part: SpeechProject, _ context: [String: Any]) async throws -> SpeechResult {
                 let result = try await api.generate(part, model: model, context: context)
-                if part.mode == .textToSpeech { reportedCredits.append(result.reportedCredits) }
+                if part.mode == .textToSpeech || part.mode == .dialogue { reportedCredits.append(result.reportedCredits) }
                 return result
             }
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

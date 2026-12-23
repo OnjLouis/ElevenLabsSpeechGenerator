@@ -28,7 +28,7 @@ struct LipsyncView: View {
                 }.disabled(locked)
             }
             KeyboardTextView(text: $model.lipsyncStatus, editable: false, accessibilityLabel: "Lipsync status",
-                accessibilityHelp: "Job ID, progress, errors and saved MP4 path. Stop Waiting leaves accepted jobs on ElevenLabs.",
+                accessibilityHelp: "Job ID, progress, expiry time when available, errors and saved MP4 path. Stop Waiting leaves accepted jobs on ElevenLabs.",
                 onTab: { NSApp.keyWindow?.selectNextKeyView(nil) }, onBackTab: { NSApp.keyWindow?.selectPreviousKeyView(nil) },
                 onReady: { _ in }).frame(minHeight: 120)
             HStack {

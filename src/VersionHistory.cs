@@ -7,6 +7,16 @@ namespace ElevenLabsSpeechGenerator
     internal static class VersionHistory
     {
         internal static readonly string Text = AppVersion.Short + Environment.NewLine + Environment.NewLine +
+            "Dialogue now reports credits used, including custom voice charges. Voice Library explains when your workspace blocks a voice. Automatic Dubbing explains source length and music checks. Lipsync shows when a completed job expires." + Environment.NewLine + Environment.NewLine +
+            "1.5.0" + Environment.NewLine + Environment.NewLine +
+            "Automatic Dubbing now includes Lipsync. Match the people speaking in a video to a finished dub, another recording or the original soundtrack. Save the result as an MP4. Lipsync uses additional credits." + Environment.NewLine + Environment.NewLine +
+            "1.4.1" + Environment.NewLine + Environment.NewLine +
+            "New dubbing jobs use Dubbing v2.5. New Voice Design and Voice Remix projects use v4. Saved projects keep their model. Voice Changer explains when ElevenLabs detects copyrighted material in a recording." + Environment.NewLine + Environment.NewLine +
+            "1.4.0" + Environment.NewLine + Environment.NewLine +
+            "Voice Changer v2 converts speech and singing. Shift the key for singing or adjust accent, melody and cadence for speech. Saved projects keep their selected model." + Environment.NewLine + Environment.NewLine +
+            "1.3.2" + Environment.NewLine + Environment.NewLine +
+            "Generation warns about Default voices through 31 December 2026. Missing or retired voices stop generation before credits are spent, including in dialogue." + Environment.NewLine + Environment.NewLine +
+            "1.3.1" + Environment.NewLine + Environment.NewLine +
             "Ctrl+Backspace deletes the previous word or the selected text in editable fields." + Environment.NewLine + Environment.NewLine +
             "1.3.0" + Environment.NewLine + Environment.NewLine +
             "Added Scribe v3 with number formatting and secondary languages. New transcription drafts use v3; existing projects keep their saved model. Voice Changer uses the supported ElevenLabs endpoint. Credit Balance shows the percentage remaining and lists active overage billing and any reported charge after the reset. Status log shows the reported credits used for a text-to-speech run, including newly generated parts." + Environment.NewLine + Environment.NewLine +

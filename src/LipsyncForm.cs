@@ -35,7 +35,7 @@ namespace ElevenLabsSpeechGenerator
             audio.AccessibleDescription = "Optional dub, recording or public HTTPS URL. Must be no longer than the video. Leave blank for the original audio. " + limit;
             Ui.Row(root, "Source &video:", SourceRow(video, "Browse v&ideo...", "Choose the original video. No upload until you confirm."));
             Ui.Row(root, "Replacement &audio:", SourceRow(audio, "Browse a&udio...", "Choose a replacement soundtrack. No upload until you confirm."));
-            status.AccessibleDescription = "Job ID, progress, errors and saved MP4 path. Stop waiting leaves accepted jobs on ElevenLabs.";
+            status.AccessibleDescription = "Job ID, progress, expiry time when available, errors and saved MP4 path. Stop waiting leaves accepted jobs on ElevenLabs.";
             int row = root.RowCount++; root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             root.Controls.Add(status, 0, row); root.SetColumnSpan(status, 2);
             var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
@@ -137,7 +137,7 @@ namespace ElevenLabsSpeechGenerator
                 var message = token.IsCancellationRequested ? "Stopped waiting." : ex.Message;
                 if (api != null && (api.StatusCode == HttpStatusCode.Unauthorized || api.StatusCode == HttpStatusCode.Forbidden))
                     message = "ElevenLabs denied Lipsync access. Check your API key and plan. Restricted keys need Lipsync read access for status and write access to create jobs.";
-                message += job == null ? "\r\nCheck ElevenLabs before submitting again. An interrupted upload may already have been accepted." : "\r\nResume checks the same job without submitting another.";
+                if (job == null) message += "\r\nCheck ElevenLabs before submitting again. An interrupted upload may already have been accepted.";
                 status.UpdateReadableText(status.Text + "\r\n" + message);
                 if (!token.IsCancellationRequested) Ui.Result(this, "Lipsync could not finish", message);
             } finally {

@@ -96,7 +96,7 @@ namespace ElevenLabsSpeechGenerator
             if (creating) { job.UseUrl = sourceType.SelectedIndex == 1; job.InputFile = job.UseUrl ? "" : source.Text.Trim().Trim('"'); job.SourceUrl = job.UseUrl ? source.Text.Trim() : ""; job.Name = name.Text.Trim(); job.SourceLanguage = Language(from); job.TargetLanguage = Language(to); }
             try { job.Validate(creating); }
             catch (Exception ex) { Ui.Result(this, "Cannot start dubbing", ex.Message); return; }
-            if (creating && MessageBox.Show(this, "Use ElevenLabs Dubbing v2.5 to translate this recording into " + job.TargetLanguage + "? You must have the necessary rights and speaker consent. Creating the project spends credits, even before output is ready. Stopping local monitoring does not cancel that charge.", "Confirm automatic dubbing", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (creating && MessageBox.Show(this, "Use ElevenLabs Dubbing v2.5 to translate this recording into " + job.TargetLanguage + "? You must have the necessary rights and speaker consent. Use a recording at least half a second long. On non-Enterprise plans, ElevenLabs blocks dubs if it detects licensed copyrighted music. Creating the project spends credits, even before output is ready. Stopping local monitoring does not cancel that charge.", "Confirm automatic dubbing", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             operation = new CancellationTokenSource(); SetBusy(true);
             var token = operation.Token; var service = new DubbingService(client);
             try

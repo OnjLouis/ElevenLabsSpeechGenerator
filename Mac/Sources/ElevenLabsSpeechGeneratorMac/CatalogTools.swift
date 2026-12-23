@@ -5,8 +5,16 @@ import Foundation
 extension CatalogItem {
     var hasVoiceID: Bool { !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+    var addBlockedReason: String? {
+        switch string("add_blocked_reason").trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "": return nil
+        case "custom_rates_disabled_by_workspace": return "This workspace does not allow voices with custom rates. Choose another voice or ask a workspace administrator to enable custom rates."
+        default: return "This workspace cannot add this voice. Choose another voice."
+        }
+    }
+
     var voiceDetails: String {
-        let heading = "Voice ID: " + (hasVoiceID ? id : "Unavailable")
+        let heading = (addBlockedReason.map { $0 + "\n" } ?? "") + "Voice ID: " + (hasVoiceID ? id : "Unavailable")
         let description = data["description"] as? String ?? string("text")
         return description.isEmpty ? heading : heading + "\n" + description
     }
@@ -50,6 +58,7 @@ extension AppModel {
     var catalogSelection: CatalogItem? { catalog.first { selectedCatalog.contains($0.id) } }
     func useVoice() {
         guard let item = catalogSelection else { return }
+        if let reason = item.addBlockedReason { showResult("Cannot add voice", reason); return }
         if !sharedVoices { project.voiceId = item.id; if !voices.contains(where: { $0.id == item.id }) { voices.append(item) }; tool = nil; return }
         guard confirm("Add voice", "Add this shared voice to your ElevenLabs account?") else { return }
         run("Adding shared voice") {

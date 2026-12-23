@@ -324,7 +324,7 @@ namespace ElevenLabsSpeechGenerator
                 Func<SpeechProject, Dictionary<string, object>, string, CancellationToken, ApiResult> generate = (part, context, output, cancellation) =>
                 {
                     var generated = client.Generate(part, selectedModel, output, cancellation, context);
-                    if (part.Mode == SpeechMode.TextToSpeech) reportedCredits.Add(generated.ReportedCredits);
+                    if (part.Mode == SpeechMode.TextToSpeech || part.Mode == SpeechMode.Dialogue) reportedCredits.Add(generated.ReportedCredits);
                     return generated;
                 };
                 List<ApiResult> longResults = null;

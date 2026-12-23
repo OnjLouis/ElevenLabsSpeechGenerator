@@ -62,8 +62,28 @@ namespace ElevenLabsSpeechGenerator
             TestHistoryPlayback();
             TestSubscriptionBalance();
             TestRunCreditUsage();
+            Check(SpeechClient.ExtractErrorMessage("{\"detail\":{\"code\":\"source_too_short\"}}").Contains("half a second"), "Explain minimum dubbing length");
+            string failedState;
+            foreach (var code in new[] { "source_too_short", "copyrighted_material_detected" })
+            {
+                try
+                {
+                    DubbingService.CompletedAudio("{\"status\":\"failed\",\"error\":{\"code\":\"" + code + "\",\"message\":\"Rejected\"}}", out failedState);
+                    throw new Exception("Failed dub accepted");
+                }
+                catch (InvalidDataException ex)
+                {
+                    Check(ex.Message.Contains(code == "source_too_short" ? "half a second" : "copyrighted material"), "Explain failed dubbing checks");
+                }
+            }
             var folder = Path.Combine(AppPaths.AppFolder, "ApiFixtures"); Directory.CreateDirectory(folder);
             var p = new SpeechProject { VoiceId = "voice-a", Text = "Hello" };
+            var shared = new NamedItem { Data = new Dictionary<string, object> { { "add_blocked_reason", "custom_rates_disabled_by_workspace" } } };
+            Check(shared.AddBlockedReason.Contains("custom rate"), "Explain blocked shared voices");
+            shared.Data["add_blocked_reason"] = null;
+            Check(shared.AddBlockedReason == "", "Allow adding voices without a restriction");
+            shared.Data.Clear();
+            Check(shared.AddBlockedReason == "", "Support older voice responses");
             var renameVoice = new NamedItem { Id = "owned", Name = "Original", Data = new Dictionary<string, object> { { "is_owner", true }, { "category", "cloned" } } };
             Serve(c => VoiceNames.Rename(c, renameVoice, "Renamed", CancellationToken.None), "application/json", Encoding.UTF8.GetBytes("{\"status\":\"ok\"}"), (request, body) => {
                 Check(request.StartsWith("POST /v1/voices/owned/edit ") && request.Contains("multipart/form-data"), "Rename must use the edit endpoint and multipart form.");
@@ -81,8 +101,18 @@ namespace ElevenLabsSpeechGenerator
             synced.Save(folder);
             var savedLips = LipsyncJob.Read(Path.Combine(folder, "Last.lipsync.json"));
             Check(savedLips.Id == "lipsync_test" && !File.ReadAllText(Path.Combine(folder, "Last.lipsync.json")).Contains("https"), "Save only Lipsync job identity");
-            string lipState;
-            Serve(c => Check(savedLips.Check(c, CancellationToken.None, out lipState).AbsolutePath == "/out.mp4", "Lipsync output"), "application/json", Encoding.UTF8.GetBytes("{\"status\":\"completed\",\"outputs\":{\"synced_video\":\"https://example.invalid/out.mp4\"}}"), (request, body) => Check(request.StartsWith("GET /v1/lipsync/lipsync_test "), "Resume must not resubmit"));
+            string lipState = "";
+            Serve(c => Check(savedLips.Check(c, CancellationToken.None, out lipState).AbsolutePath == "/out.mp4", "Lipsync output"), "application/json", Encoding.UTF8.GetBytes("{\"status\":\"completed\",\"expires_at\":\"2027-01-15T10:30:00.123+01:00\",\"outputs\":{\"synced_video\":\"https://example.invalid/out.mp4\"}}"), (request, body) => Check(request.StartsWith("GET /v1/lipsync/lipsync_test "), "Resume must not resubmit"));
+            Check(lipState.Contains("expires") && lipState.Contains(new DateTime(2027, 1, 15, 9, 30, 0, DateTimeKind.Utc).ToLocalTime().ToString("f")), "Show local Lipsync expiry");
+            foreach (var expiry in new[] { "null", "\"invalid\"", "\"2027-01-15\"" })
+            {
+                var json = "{\"status\":\"completed\",\"expires_at\":" + expiry + ",\"outputs\":{\"synced_video\":\"https://example.invalid/out.mp4\"}}";
+                Check(LipsyncJob.Result(json, out lipState) != null && lipState == "completed", "Do not guess unavailable expiry");
+            }
+            Serve(c => {
+                try { savedLips.Check(c, CancellationToken.None, out lipState); throw new Exception("Missing job accepted"); }
+                catch (InvalidDataException ex) { Check(ex.Message.Contains("48 hours"), "Explain missing job without resubmitting"); }
+            }, "application/json", Encoding.UTF8.GetBytes("{}"), (request, body) => Check(request.StartsWith("GET "), "Lookup only"), 404);
             foreach (var pending in new[] { "preparing", "queued", "processing" })
                 Check(LipsyncJob.Result("{\"status\":\"" + pending + "\"}", out lipState) == null, "Pending Lipsync state");
             foreach (var invalid in new[] { "failed", "rejected", "unknown", "completed" }) {
@@ -133,10 +163,10 @@ namespace ElevenLabsSpeechGenerator
             Serve(c => c.Generate(p, null, path, CancellationToken.None), "audio/pcm", new byte[32000], null);
             using (var r = new BinaryReader(File.OpenRead(path))) { r.BaseStream.Position = 22; Check(r.ReadInt16() == 1, "Speech PCM must be mono"); Check(r.ReadInt32() == 16000, "PCM rate changed"); Check(r.BaseStream.Length == 32044, "WAV header length"); }
             p.Mode = SpeechMode.Dialogue; p.Dialogue.Add(new DialogueLine { VoiceId = "voice-b", VoiceName = "B", Text = "Hello again" }); path = Path.Combine(folder, "dialogue.wav");
-            Serve(c => c.Generate(p, null, path, CancellationToken.None), "audio/pcm", new byte[40], (request, body) =>
+            Serve(c => Check(c.Generate(p, null, path, CancellationToken.None).ReportedCredits == 32.5m, "Dialogue cost header was lost."), "audio/pcm", new byte[40], (request, body) =>
             {
                 Check(request.Contains("/v1/text-to-dialogue?"), "Wrong dialogue endpoint"); var d = JsonData.Object(body); Check(d.ContainsKey("inputs") && d.ContainsKey("settings") && !d.ContainsKey("voice_settings"), "Wrong dialogue payload");
-            });
+            }, reportedCreditCost: "32.5");
             p.InputFile = Path.Combine(folder, "input.wav"); File.WriteAllBytes(p.InputFile, new byte[80]); p.Mode = SpeechMode.Transcription; p.ModelId = "scribe_v2";
             var cloneProgress = new List<string>();
             Serve(c => c.Upload("/v1/voices/add", new Dictionary<string, string> { { "name", "Fixture clone" } }, new List<UploadFile> { new UploadFile("files", p.InputFile) }, CancellationToken.None, cloneProgress.Add), "application/json", Encoding.UTF8.GetBytes("{\"voice_id\":\"fixture\"}"), (request, body) =>

@@ -184,12 +184,14 @@ namespace ElevenLabsSpeechGenerator
         {
             if (kind == "History") return HistoryRecord.Details(item.Data);
             if (kind == "Dictionaries") return JsonData.String(item.Data, "description") + "\r\nVersion: " + JsonData.String(item.Data, "latest_version_id");
-            return "Voice ID: " + (string.IsNullOrWhiteSpace(item.Id) ? "Unavailable" : item.Id) + "\r\n" +
+            var reason = item.AddBlockedReason;
+            return (reason.Length == 0 ? "" : reason + "\r\n") + "Voice ID: " + (string.IsNullOrWhiteSpace(item.Id) ? "Unavailable" : item.Id) + "\r\n" +
                 SpeechProject.WindowsLines(JsonData.String(item.Data, "description")) + "\r\nCategory: " + JsonData.String(item.Data, "category");
         }
         private async void UseVoice()
         {
             var x = list.SelectedItem as NamedItem; if (x == null) return;
+            if (x.AddBlockedReason.Length > 0) { Ui.Result(this, "Cannot add voice", x.AddBlockedReason); return; }
             if (shared.Checked)
             {
                 if (MessageBox.Show(this, "Add this shared voice to your ElevenLabs account?", "Add voice", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;

@@ -90,6 +90,13 @@ struct LipsyncJob: Codable {
                   url.user == nil, url.password == nil else {
                 throw SpeechError.response("The job did not provide a secure video download.")
             }
+            if let expiry = data["expires_at"] as? String {
+                let formatter = ISO8601DateFormatter()
+                if expiry.contains(".") { formatter.formatOptions.insert(.withFractionalSeconds) }
+                if let date = formatter.date(from: expiry) {
+                    return (state + ". This job expires " + date.formatted(date: .long, time: .shortened) + " local time.", url)
+                }
+            }
             return (state, url)
         default: throw SpeechError.response("Unrecognised Lipsync status.")
         }

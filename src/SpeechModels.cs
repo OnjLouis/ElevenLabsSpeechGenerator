@@ -15,6 +15,17 @@ namespace ElevenLabsSpeechGenerator
         public string Id { get; set; }
         public string Name { get; set; }
         public Dictionary<string, object> Data { get; set; }
+        internal string AddBlockedReason
+        {
+            get
+            {
+                var reason = JsonData.String(Data, "add_blocked_reason");
+                if (string.IsNullOrWhiteSpace(reason)) return "";
+                return reason == "custom_rates_disabled_by_workspace"
+                    ? "This workspace does not allow voices with custom rates. Choose another voice or ask a workspace administrator to enable custom rates."
+                    : "This workspace cannot add this voice. Choose another voice.";
+            }
+        }
         public override string ToString() { return Name; }
     }
 

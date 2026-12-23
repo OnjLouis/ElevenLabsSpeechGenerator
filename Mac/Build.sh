@@ -31,6 +31,8 @@ BIN_DIR=$(swift build --build-system native -c release --show-bin-path --build-p
 APP="$RUN/stage/ElevenLabs Speech Generator.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/ElevenLabsSpeechGeneratorMac" "$APP/Contents/MacOS/"
+# Remove the linker debug map, which contains absolute source and build paths.
+xcrun strip -S "$APP/Contents/MacOS/ElevenLabsSpeechGeneratorMac"
 cp "$SOURCE/Info.plist" "$APP/Contents/Info.plist"
 cp "$SOURCE/Manual.html" "$APP/Contents/Resources/Manual.html"
 cp "$SOURCE/LICENSE.txt" "$APP/Contents/Resources/LICENSE.txt"

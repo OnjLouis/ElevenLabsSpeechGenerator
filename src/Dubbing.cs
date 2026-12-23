@@ -112,7 +112,8 @@ namespace ElevenLabsSpeechGenerator
         {
             if (JsonData.String(data, "status") != "failed") return;
             object error; var detail = data.TryGetValue("error", out error) ? error as Dictionary<string, object> : null;
-            throw new InvalidDataException(title + " failed: " + (JsonData.String(detail, "message").Length > 0 ? JsonData.String(detail, "message") : "Check the project in ElevenLabs for details."));
+            var message = SpeechClient.SourceError(JsonData.String(detail, "code")) ?? JsonData.String(detail, "message");
+            throw new InvalidDataException(title + " failed: " + (message.Length > 0 ? message : "Check the project in ElevenLabs for details."));
         }
         internal async Task<string> Wait(DubbingJob job, string folder, Action<string> progress, Action save, CancellationToken token)
         {

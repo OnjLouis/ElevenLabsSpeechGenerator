@@ -133,6 +133,7 @@ namespace ElevenLabsSpeechGenerator
                 var help = form.MainMenuStrip.Items.OfType<System.Windows.Forms.ToolStripMenuItem>().First(x => x.Text.Replace("&", "") == "Help");
                 Check(help.DropDownItems.OfType<System.Windows.Forms.ToolStripMenuItem>().Any(x => x.Text.Replace("&", "").Equals("Version history...", StringComparison.OrdinalIgnoreCase)), "Help must contain Version History.");
                 Check(VersionHistory.Text.StartsWith(Program.Version + Environment.NewLine + Environment.NewLine) && VersionHistory.Text.Contains(Environment.NewLine + Environment.NewLine + "1.1.1" + Environment.NewLine), "History must show this version before the previous release.");
+                Check(VersionHistory.Text.Contains("Dialogue now reports credits") && VersionHistory.Text.Contains(Environment.NewLine + "1.5.0" + Environment.NewLine), "History must include the current and preceding release notes.");
                 Check(!VersionHistory.Text.Contains("\\n") && !VersionHistory.Text.Replace("\r\n", "").Contains("\n"), "History must use native Windows line breaks.");
                 using (var dialog = VersionHistory.CreateDialog())
                 {

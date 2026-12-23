@@ -201,6 +201,16 @@ namespace ElevenLabsSpeechGenerator
                 w.Write(Encoding.ASCII.GetBytes("RIFF")); w.Write(bytes + 36); w.Write(Encoding.ASCII.GetBytes("WAVEfmt ")); w.Write(16); w.Write((short)1); w.Write((short)channels); w.Write(rate); w.Write(rate * channels * 2); w.Write((short)(channels * 2)); w.Write((short)16); w.Write(Encoding.ASCII.GetBytes("data")); w.Write(bytes);
             }
         }
+        internal static string SourceError(string code)
+        {
+            switch (code)
+            {
+                case "source_too_short": return "Dubbing requires at least half a second of audio or video. Choose a longer recording.";
+                case "copyrighted_material_detected": return "ElevenLabs detected copyrighted material in this recording. Choose an original recording that you have permission to use.";
+                default: return null;
+            }
+        }
+
         public static string ExtractErrorMessage(string text)
         {
             try
@@ -209,10 +219,14 @@ namespace ElevenLabsSpeechGenerator
                 object value;
                 root.TryGetValue("detail", out value);
                 var detail = value as Dictionary<string, object>;
-                const string copyrightCode = "copyrighted_material_detected";
-                if (value as string == copyrightCode || new[] { root, detail }.Any(item => item != null &&
-                    new[] { "status", "code", "error_code" }.Any(key => JsonData.String(item, key) == copyrightCode)))
-                    return "ElevenLabs detected copyrighted material in this recording. Choose an original recording that you have permission to use.";
+                var sourceError = SourceError(value as string);
+                if (sourceError != null) return sourceError;
+                foreach (var item in new[] { root, detail })
+                    foreach (var key in new[] { "status", "code", "error_code" })
+                    {
+                        sourceError = SourceError(JsonData.String(item, key));
+                        if (sourceError != null) return sourceError;
+                    }
                 if (detail != null) return JsonData.String(detail, "message");
                 return value == null ? JsonData.String(root, "message") : Convert.ToString(value);
             }

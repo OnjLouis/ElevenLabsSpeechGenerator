@@ -61,7 +61,10 @@ final class DubbingService {
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw SpeechError.response("Invalid dubbing response.") }; return object
     }
     static func checkFailure(_ data: [String: Any], title: String) throws {
-        if data["status"] as? String == "failed" { throw SpeechError.response(title + " failed: " + ((data["error"] as? [String: Any])?["message"] as? String ?? "Check the project in ElevenLabs for details.")) }
+        guard data["status"] as? String == "failed" else { return }
+        let error = data["error"] as? [String: Any]
+        let message = SpeechService.sourceError(error?["code"] as? String) ?? error?["message"] as? String ?? ""
+        throw SpeechError.response(title + " failed: " + (message.isEmpty ? "Check the project in ElevenLabs for details." : message))
     }
     static func completedAudio(_ data: [String: Any]) throws -> URL? {
         try checkFailure(data, title: "Dubbing")

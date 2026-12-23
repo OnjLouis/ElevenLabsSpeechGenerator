@@ -63,6 +63,14 @@ final class BoundedResponse: NSObject, URLSessionDataDelegate, @unchecked Sendab
     }
 }
 final class SpeechService {
+    static func sourceError(_ code: String?) -> String? {
+        switch code {
+        case "source_too_short": return "Dubbing requires at least half a second of audio or video. Choose a longer recording."
+        case "copyrighted_material_detected": return "ElevenLabs detected copyrighted material in this recording. Choose an original recording that you have permission to use."
+        default: return nil
+        }
+    }
+
     private let key: String
     private let configuration: URLSessionConfiguration
     private let origin: URL
@@ -121,22 +129,23 @@ final class SpeechService {
     private func send(_ method: String, path: String, body: Data? = nil, upload: URL? = nil, contentType: String = "application/json", progress: (@Sendable (String) -> Void)? = nil) async throws -> SpeechResult {
         guard !key.isEmpty, !key.contains("\r"), !key.contains("\n") else { throw SpeechError.validation("Enter a valid API key in Settings first.") }
         var r = URLRequest(url: URL(string: path, relativeTo: origin)!.absoluteURL); r.httpMethod = method; r.timeoutInterval = 600
-        r.setValue(key, forHTTPHeaderField: "xi-api-key"); r.setValue("ElevenLabs Speech Generator/1.5.0", forHTTPHeaderField: "User-Agent")
+        r.setValue(key, forHTTPHeaderField: "xi-api-key"); r.setValue("ElevenLabs Speech Generator/1.5.1", forHTTPHeaderField: "User-Agent")
         if body != nil || upload != nil { r.setValue(contentType, forHTTPHeaderField: "Content-Type") }; r.httpBody = body
         let result = try await BoundedResponse(limit: 256 * 1024 * 1024, uploadProgress: progress).receive(r, upload: upload, configuration: configuration)
         try Task.checkCancellation()
         guard let response = result.1 as? HTTPURLResponse else { throw SpeechError.response("No response was received.") }
         guard (200..<300).contains(response.statusCode) else {
+            if path.hasPrefix("/v1/lipsync/"), response.statusCode == 404 {
+                throw SpeechError.response("ElevenLabs could not find this Lipsync job. Check the job ID and account. Jobs normally expire 48 hours after finishing. Any MP4 you already saved is still on your computer.")
+            }
             if path.hasPrefix("/v1/lipsync"), [401, 403].contains(response.statusCode) {
                 throw SpeechError.response("ElevenLabs denied Lipsync access. Check your API key and plan. Restricted keys need Lipsync read access for status and write access to create jobs.")
             }
             let json = (try? JSONSerialization.jsonObject(with: result.0)) as? [String: Any]
-            let copyrightCode = "copyrighted_material_detected"
             let objects = [json, json?["detail"] as? [String: Any]].compactMap { $0 }
-            if json?["detail"] as? String == copyrightCode || objects.contains(where: { object in
-                ["status", "code", "error_code"].contains { object[$0] as? String == copyrightCode }
-            }) {
-                throw SpeechError.response("ElevenLabs returned HTTP \(response.statusCode): ElevenLabs detected copyrighted material in this recording. Choose an original recording that you have permission to use.")
+            let codes = objects.flatMap { object in ["status", "code", "error_code"].compactMap { object[$0] as? String } }
+            if let message = Self.sourceError(json?["detail"] as? String) ?? codes.compactMap({ Self.sourceError($0) }).first {
+                throw SpeechError.response("ElevenLabs returned HTTP \(response.statusCode): \(message)")
             }
             let detail = (json?["detail"] as? [String: Any])?["message"] as? String ?? json?["detail"] as? String ?? "The service rejected this request."
             throw SpeechError.response("ElevenLabs returned HTTP \(response.statusCode): \(detail)")
