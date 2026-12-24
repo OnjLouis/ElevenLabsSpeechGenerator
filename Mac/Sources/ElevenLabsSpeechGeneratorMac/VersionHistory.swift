@@ -3,6 +3,10 @@ import AppKit
 @MainActor
 enum VersionHistory {
     static let text = """
+    1.5.2
+
+    Automatic Dubbing can now save a lip-synced video alongside the audio. You can also use library voices instead of cloning speakers. Both options start off. Lipsync costs extra.
+
     1.5.1
 
     Dialogue now reports credits used, including custom voice charges. Voice Library explains when your workspace blocks a voice. Automatic Dubbing explains source length and music checks. Lipsync shows when a completed job expires.

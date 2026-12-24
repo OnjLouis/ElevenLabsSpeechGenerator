@@ -151,7 +151,7 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
         let creating = dubbingJob.projectId.isEmpty
         do { try dubbingJob.validate(creating: creating); try SpeechFiles.validateOutputFolder(preferences.outputFolder) }
         catch { showResult("Cannot start dubbing", error.localizedDescription); return }
-        if creating && !confirm("Confirm automatic dubbing", "Use ElevenLabs Dubbing v2.5 to translate this recording into \(dubbingJob.targetLanguage)? You must have the necessary rights and speaker consent. Use a recording at least half a second long. On non-Enterprise plans, ElevenLabs blocks dubs if it detects licensed copyrighted music. Creating the project spends credits, even before output is ready. Stopping local monitoring does not cancel that charge.") { return }
+        if creating && !confirm("Confirm automatic dubbing", "Use ElevenLabs Dubbing v2.5 to translate this recording into \(dubbingJob.targetLanguage)? You must have the necessary rights and speaker consent. Use a recording at least half a second long. On non-Enterprise plans, ElevenLabs blocks dubs if it detects licensed copyrighted music. Creating the project spends credits, even before output is ready. Stopping local monitoring does not cancel that charge." + dubbingJob.optionSummary) { return }
         run("Automatic dubbing") {
             defer { self.refreshBalance() }
             let service = DubbingService(api: try self.service())
@@ -170,6 +170,7 @@ enum ToolKind: String, Identifiable { case voices, clone, history, dictionaries,
                 if self.preferences.autoPlayGenerations == true { self.playback.playSequence([item.url], device: self.preferences.playbackDevice) }
                 else if self.preferences.completionSound { NSSound(named: "Glass")?.play() }
             } catch {
+                self.dubbingStatus += "\n" + error.localizedDescription
                 self.dubbingStatus += "\n" + (self.dubbingJob.projectId.isEmpty ? "The submission may have reached ElevenLabs. Check your dubbing projects before starting again." : "Stopped waiting. Resume this saved job later; it may still be processing on ElevenLabs.")
                 throw error
             }

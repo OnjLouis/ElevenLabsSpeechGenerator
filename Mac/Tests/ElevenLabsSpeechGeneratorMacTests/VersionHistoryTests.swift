@@ -5,7 +5,7 @@ import XCTest
 final class VersionHistoryTests: XCTestCase {
     @MainActor
     func testCurrentAndPreviousReleaseAreReadableOffline() {
-        XCTAssertTrue(VersionHistory.text.hasPrefix("1.5.1\n\n"))
+        XCTAssertTrue(VersionHistory.text.hasPrefix("1.5.2\n\n"))
         XCTAssertTrue(VersionHistory.text.contains("\n\n1.5.0\n\n"))
         XCTAssertTrue(VersionHistory.text.contains("\n\n1.2.1\n\n"))
         XCTAssertTrue(VersionHistory.text.contains("\n\n1.2.0\n\n"))

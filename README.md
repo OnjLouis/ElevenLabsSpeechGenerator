@@ -25,7 +25,7 @@ Choose a mode, enter text or select an input file, then review the confirmation 
 - Voice conversion and background-noise isolation.
 - Voice design and remix previews, plus voice-library and cloning tools.
 - Optional automatic voice-library previews, preview start/stop shortcuts and renaming voices owned by your account.
-- Automatic dubbing from local audio/video or a public HTTPS source, with saved jobs and safe resume.
+- Automatic dubbing from local audio/video or a public HTTPS source, with saved jobs and safe resume. New jobs can use library voices instead of cloning speakers. For video, optional Lipsync saves an MP4 alongside the audio and costs extra.
 - Pronunciation dictionaries and generation history.
 - Audio-device selection, optional sequential playback and reusable projects.
 - A readable credit balance, native keyboard controls and F1 help for the focused control.

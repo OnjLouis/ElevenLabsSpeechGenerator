@@ -39,6 +39,10 @@ struct DubbingView: View {
                     TextField("Target Language Code", text: $model.dubbingJob.targetLanguage).accessibilityHint("Enter a supported translation language code, such as es or fr-CA.")
                     Menu("Choose Target Language") { ForEach(DubbingJob.languages, id: \.0) { code, name in Button(name) { model.dubbingJob.targetLanguage = code } } }.accessibilityHint("Choose a common translation language.")
                 }
+                Toggle("Lipsync Dubbed Video", isOn: $model.dubbingJob.syncVideo)
+                    .accessibilityHint("Requires a video and a paid plan. ElevenLabs charges extra per video minute for the first dub in each language, including languages added later.")
+                Toggle("Use Library Voices Instead of Cloning", isOn: $model.dubbingJob.libraryVoices)
+                    .accessibilityHint("Use library voices instead of cloning speakers by default. Individual languages can override this project setting.")
             }.disabled(locked)
             KeyboardTextView(text: $model.dubbingStatus, editable: false, accessibilityLabel: "Dubbing status", accessibilityHelp: "Progress, saved project information and errors for this job.", onTab: { NSApp.keyWindow?.selectNextKeyView(nil) }, onBackTab: { NSApp.keyWindow?.selectPreviousKeyView(nil) }, onReady: { _ in }).frame(minHeight: 120)
             HStack {

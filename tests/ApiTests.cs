@@ -131,6 +131,7 @@ namespace ElevenLabsSpeechGenerator
             var dub = new DubbingJob { UseUrl = true, SourceUrl = "https://example.invalid/source.mp3", TargetLanguage = "es", Name = "Test dub" };
             Serve(c => new DubbingService(c).Create(dub, CancellationToken.None), "application/json", Encoding.UTF8.GetBytes("{\"project_id\":\"proj_test\",\"language_ids\":[\"lang_test\"],\"status\":\"queued\"}"), (request, body) =>
             {
+                Check(!body.Contains("lipsync") && !body.Contains("disable_voice_cloning"), "Optional dubbing fields must be omitted by default");
                 Check(request.StartsWith("POST /v1/dubbing/project "), "Dubbing must use the current project API.");
                 Check(body.Contains("name=\"model_id\"\r\n\r\ndubbing_v2.5\r\n") && body.Contains("target_language") && body.Contains("source_url") && !body.Contains("name=\"file\"") && !body.Contains("source_language"), "Dubbing URL or automatic-language payload changed.");
             });
@@ -140,6 +141,35 @@ namespace ElevenLabsSpeechGenerator
             bool resubmitted = false;
             try { reopened.Validate(true); resubmitted = true; } catch (InvalidDataException) { }
             Check(!resubmitted, "Existing dubbing jobs must not be resubmitted.");
+            var legacy = JsonData.Serializer().Deserialize<DubbingJob>("{\"ProjectId\":\"old\"}");
+            legacy.Validate(false);
+            Check(!legacy.Lipsync && !legacy.DisableVoiceCloning, "Old jobs must keep their defaults");
+            var integrated = new DubbingJob { UseUrl = true, SourceUrl = "https://example.invalid/source.MP3?a=1", DisableVoiceCloning = true };
+            integrated.Validate(true);
+            integrated.Lipsync = true;
+            bool audioRejected = false;
+            try { integrated.Validate(true); } catch (InvalidDataException) { audioRejected = true; }
+            Check(audioRejected && integrated.OptionSummary().Contains("charges extra"), "Lipsync requires video and an explicit charge warning");
+            integrated.SourceUrl = "https://example.invalid/source.mp4";
+            Serve(c => new DubbingService(c).Create(integrated, CancellationToken.None), "application/json", Encoding.UTF8.GetBytes("{\"project_id\":\"video_test\"}"), (request, body) =>
+            {
+                Check(request.StartsWith("POST /v1/dubbing/project "), "Integrated dubbing endpoint changed");
+                foreach (var field in new[] { "lipsync", "disable_voice_cloning" })
+                    Check(body.Contains("name=\"" + field + "\"\r\n\r\ntrue\r\n"), "Missing dubbing option " + field);
+            });
+            integrated.Save(folder);
+            var savedJob = DubbingJob.Read(Path.Combine(folder, "video_test.dubbing.json"));
+            Check(savedJob.Lipsync && savedJob.DisableVoiceCloning, "Integrated dubbing options must round trip");
+            foreach (var state in new[] { "pending", "processing" })
+                Check(DubbingService.CompletedVideo("{\"lipsync\":{\"status\":\"" + state + "\",\"stale\":false}}") == null, "Lipsync still pending");
+            const string videoJson = "{\"lipsync\":{\"status\":\"completed\",\"stale\":false,\"synced_video\":\"https://example.invalid/out\"}}";
+            Check(DubbingService.CompletedVideo(videoJson).Scheme == "https", "Missing integrated video");
+            foreach (var invalidVideo in new[] { "{}", videoJson.Replace("false", "true"), videoJson.Replace("https:", "http:"), videoJson.Replace("completed", "rejected"), videoJson.Replace("completed", "failed"), videoJson.Replace("completed", "unknown"), videoJson.Replace("synced_video", "missing") })
+            {
+                bool refused = false;
+                try { DubbingService.CompletedVideo(invalidVideo); } catch (InvalidDataException) { refused = true; }
+                Check(refused, "Unsafe or outdated video accepted");
+            }
             string dubState;
             Check(DubbingService.CompletedAudio("{\"status\":\"queued\"}", out dubState) == null && dubState == "queued", "Queued dubbing must remain pending.");
             Check(DubbingService.CompletedAudio("{\"status\":\"completed\",\"outputs\":{\"lossless_audio\":\"https://example.invalid/audio.wav\"}}", out dubState).Scheme == "https", "Completed dubbing output not recognised.");

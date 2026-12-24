@@ -327,6 +327,47 @@ final class ApiTests: XCTestCase {
         XCTAssertEqual(created.projectId, "proj_test"); XCTAssertEqual(created.languageId, "lang_test"); XCTAssertEqual(FixtureProtocol.calls, 1)
         do { _ = try await DubbingService(api: api).submit(created); XCTFail("Existing job resubmitted") } catch { XCTAssertEqual(FixtureProtocol.calls, 1) }
     }
+    @MainActor func testIntegratedDubbingDownloadsAndPartialFailure() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let service = DubbingService(api: api, mediaConfiguration: session.configuration)
+        var job = DubbingJob(); job.useUrl = true; job.sourceUrl = "https://example.invalid/source.mp4"
+        job.syncVideo = true; job.libraryVoices = true
+        FixtureProtocol.reply = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            let body = String(decoding: try FixtureProtocol.body(request), as: UTF8.self)
+            for field in ["lipsync", "disable_voice_cloning"] {
+                XCTAssertTrue(body.contains("name=\"\(field)\"\r\n\r\ntrue\r\n"))
+            }
+            return (201, "application/json", Data(#"{"project_id":"proj","language_ids":["lang"]}"#.utf8))
+        }
+        job = try await service.submit(job)
+        for status in ["rejected", "completed"] {
+            FixtureProtocol.reply = { request in
+                XCTAssertEqual(request.httpMethod, "GET")
+                if request.url?.host == "media.invalid" {
+                    XCTAssertNil(request.value(forHTTPHeaderField: "xi-api-key"))
+                    let video = request.url?.path == "/video"
+                    return (200, "application/octet-stream", Data((video ? "0000ftypisom" : "fLaCfixture!").utf8))
+                }
+                let language = #"{"status":"completed","outputs":{"lossless_audio":"https://media.invalid/audio"},"lipsync":{"status":"\#(status)","stale":false,"synced_video":"https://media.invalid/video"}}"#
+                return (200, "application/json", Data((request.url?.path.hasSuffix("/lang") == true ? language : "{}").utf8))
+            }
+            var saved = job
+            do {
+                let result = try await service.wait(job, folder: folder, progress: { _ in }, persist: { saved = $0 })
+                XCTAssertEqual(status, "completed")
+                let path = try XCTUnwrap(result.videoFile)
+                XCTAssertTrue(path.hasSuffix(".mp4") && FileManager.default.fileExists(atPath: path))
+            } catch {
+                XCTAssertEqual(status, "rejected"); XCTAssertTrue(error.localizedDescription.contains("rejected"))
+                XCTAssertNil(saved.videoFile)
+            }
+            XCTAssertTrue(saved.outputFile.hasSuffix(".flac") && FileManager.default.fileExists(atPath: saved.outputFile))
+            XCTAssertFalse(String(decoding: try SpeechFiles.json(saved), as: UTF8.self).contains("media.invalid"))
+        }
+        XCTAssertEqual(FixtureProtocol.calls, 8)
+    }
     @MainActor func testDubbingResumeNeverPosts() async {
         var job = DubbingJob(); job.projectId = "proj_test"; job.languageId = "lang_test"
         FixtureProtocol.reply = { r in

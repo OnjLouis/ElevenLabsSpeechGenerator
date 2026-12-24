@@ -23,6 +23,10 @@ namespace ElevenLabsSpeechGenerator
         private readonly TextBox name = Ui.Text("Dubbing job name", false);
         private readonly ComboBox from = Ui.Combo("Source language", DubbingLanguages.Choices.Cast<object>().ToArray());
         private readonly ComboBox to = Ui.Combo("Target language", DubbingLanguages.Choices.Cast<object>().ToArray());
+        private readonly CheckBox syncVideo = new CheckBox { Text = "Lipsync dubbed &video", AccessibleName = "Lipsync dubbed video", AutoSize = true,
+            AccessibleDescription = "Requires a video and a paid plan. ElevenLabs charges extra per video minute for the first dub in each language, including languages added later." };
+        private readonly CheckBox libraryVoices = new CheckBox { Text = "&Use library voices instead of cloning", AccessibleName = "Use library voices instead of cloning", AutoSize = true,
+            AccessibleDescription = "Use library voices instead of cloning speakers by default. Individual languages can override this project setting." };
         private readonly AccessibleStatusTextBox status = new AccessibleStatusTextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, AccessibleName = "Dubbing status", Dock = DockStyle.Fill, Text = "Ready." };
         private readonly Button start;
         private readonly Button cancel;
@@ -34,7 +38,7 @@ namespace ElevenLabsSpeechGenerator
         internal DubbingForm(SpeechClient client, string outputFolder, Action<string> completed, bool completionSound = false)
         {
             this.client = client; this.outputFolder = outputFolder; this.completed = completed; this.completionSound = completionSound;
-            Text = AccessibleName = "Automatic dubbing"; Size = new Size(780, 520); MinimumSize = new Size(600, 450); StartPosition = FormStartPosition.CenterParent; ShowInTaskbar = false; MinimizeBox = false; MaximizeBox = false;
+            Text = AccessibleName = "Automatic dubbing"; Size = new Size(780, 580); MinimumSize = new Size(600, 450); StartPosition = FormStartPosition.CenterParent; ShowInTaskbar = false; MinimizeBox = false; MaximizeBox = false;
             var root = Ui.Layout(2);
             sourceType.AccessibleDescription = "Choose a local recording or a public HTTPS link. Sources are sent to ElevenLabs only after confirmation.";
             source.AccessibleDescription = "Audio or video to translate, up to 500 MB for a local file. The original file is not changed.";
@@ -47,6 +51,12 @@ namespace ElevenLabsSpeechGenerator
             var fileRow = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Fill, AutoSize = true }; fileRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); fileRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             source.Dock = DockStyle.Fill; fileRow.Controls.Add(source); browse = Ui.Button("&Browse...", Choose); fileRow.Controls.Add(browse); Ui.Row(root, "&Source:", fileRow);
             Ui.Row(root, "&Name:", name); Ui.Row(root, "&From language:", from); Ui.Row(root, "T&o language:", to);
+            foreach (var option in new[] { syncVideo, libraryVoices })
+            {
+                root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                root.Controls.Add(option, 0, root.RowCount++);
+                root.SetColumnSpan(option, 2);
+            }
             int r = root.RowCount++; root.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); root.Controls.Add(status, 0, r); root.SetColumnSpan(status, 2);
             var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
             start = Ui.Button("Start &dubbing", async () => await Start()); start.AccessibleDescription = "Ctrl+Enter. Create a paid dubbing project after confirmation, or resume the saved project without creating another.";
@@ -64,8 +74,10 @@ namespace ElevenLabsSpeechGenerator
         private void Bind()
         {
             sourceType.SelectedIndex = job.UseUrl ? 1 : 0; source.Text = job.UseUrl ? job.SourceUrl : job.InputFile; name.Text = job.Name;
+            syncVideo.Checked = job.Lipsync; libraryVoices.Checked = job.DisableVoiceCloning;
             SetLanguage(from, job.SourceLanguage); SetLanguage(to, job.TargetLanguage);
             if (job.ProjectId.Length > 0) status.UpdateReadableText("Saved project: " + job.ProjectId + (job.OutputFile.Length > 0 ? "\r\nSaved audio: " + job.OutputFile : "\r\nResume checks the existing job without creating another."));
+            if (!string.IsNullOrEmpty(job.VideoFile)) status.UpdateReadableText(status.Text + "\r\nSaved Lipsync video: " + job.VideoFile);
             SetBusy(false);
         }
         private static void SetLanguage(ComboBox box, string code) { var item = box.Items.OfType<NamedItem>().FirstOrDefault(x => x.Id == code); if (item != null) box.SelectedItem = item; else box.Text = code; }
@@ -73,6 +85,7 @@ namespace ElevenLabsSpeechGenerator
         private void SetBusy(bool busy)
         {
             bool editable = !busy && job.ProjectId.Length == 0;
+            syncVideo.Enabled = libraryVoices.Enabled = editable;
             sourceType.Enabled = source.Enabled = name.Enabled = from.Enabled = to.Enabled = editable; browse.Enabled = editable && sourceType.SelectedIndex == 0;
             start.Text = job.ProjectId.Length > 0 ? "&Resume job" : "Start &dubbing"; start.Enabled = open.Enabled = fresh.Enabled = lipsync.Enabled = !busy; cancel.Enabled = busy;
         }
@@ -93,10 +106,10 @@ namespace ElevenLabsSpeechGenerator
         {
             if (operation != null) return;
             bool creating = job.ProjectId.Length == 0;
-            if (creating) { job.UseUrl = sourceType.SelectedIndex == 1; job.InputFile = job.UseUrl ? "" : source.Text.Trim().Trim('"'); job.SourceUrl = job.UseUrl ? source.Text.Trim() : ""; job.Name = name.Text.Trim(); job.SourceLanguage = Language(from); job.TargetLanguage = Language(to); }
+            if (creating) { job.Lipsync = syncVideo.Checked; job.DisableVoiceCloning = libraryVoices.Checked; job.UseUrl = sourceType.SelectedIndex == 1; job.InputFile = job.UseUrl ? "" : source.Text.Trim().Trim('"'); job.SourceUrl = job.UseUrl ? source.Text.Trim() : ""; job.Name = name.Text.Trim(); job.SourceLanguage = Language(from); job.TargetLanguage = Language(to); }
             try { job.Validate(creating); }
             catch (Exception ex) { Ui.Result(this, "Cannot start dubbing", ex.Message); return; }
-            if (creating && MessageBox.Show(this, "Use ElevenLabs Dubbing v2.5 to translate this recording into " + job.TargetLanguage + "? You must have the necessary rights and speaker consent. Use a recording at least half a second long. On non-Enterprise plans, ElevenLabs blocks dubs if it detects licensed copyrighted music. Creating the project spends credits, even before output is ready. Stopping local monitoring does not cancel that charge.", "Confirm automatic dubbing", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (creating && MessageBox.Show(this, "Use ElevenLabs Dubbing v2.5 to translate this recording into " + job.TargetLanguage + "? You must have the necessary rights and speaker consent. Use a recording at least half a second long. On non-Enterprise plans, ElevenLabs blocks dubs if it detects licensed copyrighted music. Creating the project spends credits, even before output is ready. Stopping local monitoring does not cancel that charge." + job.OptionSummary(), "Confirm automatic dubbing", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             operation = new CancellationTokenSource(); SetBusy(true);
             var token = operation.Token; var service = new DubbingService(client);
             try

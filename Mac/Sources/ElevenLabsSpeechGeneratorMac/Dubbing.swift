@@ -5,13 +5,29 @@ struct DubbingJob: Codable {
     var schemaVersion = 1
     var inputFile = "", sourceUrl = "", useUrl = false, sourceLanguage = "", targetLanguage = "en"
     var name = "", projectId = "", languageId = "", outputFile = ""
+    var lipsync: Bool?, disableVoiceCloning: Bool?, videoFile: String?
+    var syncVideo: Bool {
+        get { lipsync == true }
+        set { lipsync = newValue }
+    }
+    var libraryVoices: Bool {
+        get { disableVoiceCloning == true }
+        set { disableVoiceCloning = newValue }
+    }
+    var optionSummary: String {
+        (syncVideo ? "\nLipsync enabled. Requires a video and a paid plan. ElevenLabs charges extra per video minute for the first dub in each language, including languages added later." : "") +
+        (libraryVoices ? "\nUse library voices instead of cloning speakers by default. Individual languages can override this project setting." : "")
+    }
     enum CodingKeys: String, CodingKey {
+        case lipsync = "Lipsync", disableVoiceCloning = "DisableVoiceCloning", videoFile = "VideoFile"
         case schemaVersion = "SchemaVersion", inputFile = "InputFile", sourceUrl = "SourceUrl", useUrl = "UseUrl", sourceLanguage = "SourceLanguage", targetLanguage = "TargetLanguage", name = "Name", projectId = "ProjectId", languageId = "LanguageId", outputFile = "OutputFile"
     }
     static func validId(_ id: String) -> Bool { id.range(of: #"\A[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) != nil }
     func submissionFields() throws -> [String: String] {
         try validate(creating: true)
         var fields = ["model_id": "dubbing_v2.5", "target_language": targetLanguage]
+        if syncVideo { fields["lipsync"] = "true" }
+        if libraryVoices { fields["disable_voice_cloning"] = "true" }
         if !name.isEmpty { fields["reference"] = name }
         if !sourceLanguage.isEmpty { fields["source_language"] = sourceLanguage }
         if useUrl { fields["source_url"] = sourceUrl }
@@ -29,6 +45,10 @@ struct DubbingJob: Codable {
         } else {
             let url = URL(fileURLWithPath: inputFile), attrs = try url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
             guard attrs.isRegularFile == true, let size = attrs.fileSize, size > 0, size <= 500 * 1024 * 1024 else { throw SpeechError.validation("Choose an audio or video file between 1 byte and 500 MB.") }
+        }
+        let source = useUrl ? URL(string: sourceUrl) : URL(fileURLWithPath: inputFile)
+        if syncVideo, let ext = source?.pathExtension.lowercased(), ["mp3", "wav", "flac", "m4a", "ogg", "opus", "aac", "aif", "aiff", "wma"].contains(ext) {
+            throw SpeechError.validation("Lipsync needs a video. Choose a video or turn off Lipsync Dubbed Video.")
         }
     }
     static var folder: URL { DraftStore.folder.appendingPathComponent("Dubbing jobs") }
@@ -48,7 +68,11 @@ struct DubbingJob: Codable {
 final class DubbingService {
     static let projectPath = "/v1/dubbing/project"
     let api: SpeechService
-    init(api: SpeechService) { self.api = api }
+    private let mediaConfiguration: URLSessionConfiguration
+    init(api: SpeechService, mediaConfiguration: URLSessionConfiguration = .ephemeral) {
+        self.api = api
+        self.mediaConfiguration = mediaConfiguration
+    }
     func submit(_ input: DubbingJob) async throws -> DubbingJob {
         let fields = try input.submissionFields()
         let response = try await api.upload(Self.projectPath, fields: fields, files: input.useUrl ? [] : [("file", URL(fileURLWithPath: input.inputFile))])
@@ -75,9 +99,25 @@ final class DubbingService {
               let url = URL(string: value), url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else { throw SpeechError.response("The completed job did not provide a secure audio download, or its status is unrecognised.") }
         return url
     }
+    static func completedVideo(_ data: [String: Any]) throws -> URL? {
+        guard let video = data["lipsync"] as? [String: Any], let status = video["status"] as? String else {
+            throw SpeechError.response("No Lipsync status yet. Resume this job later.")
+        }
+        if status == "failed" || status == "rejected" {
+            let message = (video["error"] as? [String: Any])?["message"] as? String
+            throw SpeechError.response("Lipsync \(status). " + (message ?? "Check this project in ElevenLabs."))
+        }
+        guard video["stale"] as? Bool == false else { throw SpeechError.response("Lipsync video may be out of date. Check this project in ElevenLabs.") }
+        if status == "processing" || status == "pending" { return nil }
+        guard status == "completed", let value = video["synced_video"] as? String,
+              let url = URL(string: value), url.scheme == "https", url.host != nil, url.user == nil, url.password == nil else {
+            throw SpeechError.response("No secure Lipsync video is available. Check this project in ElevenLabs.")
+        }
+        return url
+    }
     @MainActor func wait(_ input: DubbingJob, folder: URL, progress: (String) -> Void, persist: (DubbingJob) throws -> Void) async throws -> DubbingJob {
         var job = input; try job.validate(creating: false)
-        let start = Date(); var last = ""
+        let start = Date(); var last = "", savedAudio = false
         while Date().timeIntervalSince(start) < 7200 {
             try Task.checkCancellation()
             let path = Self.projectPath + "/" + job.projectId
@@ -91,10 +131,23 @@ final class DubbingService {
             let data = try Self.object(await api.get(path + "/language/" + job.languageId)); try persist(job)
             let state = data["status"] as? String ?? ""
             if state != last { progress("Dubbing status: \(state)."); last = state }
-            if let url = try Self.completedAudio(data) {
+            if let url = try Self.completedAudio(data), !savedAudio {
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 let output = SpeechFiles.next(folder: folder, stem: (job.name.isEmpty ? "Dubbed audio" : job.name) + " - " + job.targetLanguage, ext: ".wav")
-                job.outputFile = try await DubbingDownload().receive(url, output: output).path; try persist(job); return job
+                job.outputFile = try await DubbingDownload().receive(url, output: output, configuration: mediaConfiguration).path
+                savedAudio = true
+                try persist(job)
+                if !job.syncVideo { return job }
+                progress("Saved audio: \(job.outputFile). Waiting for Lipsync video.")
+            }
+            if savedAudio, state == "completed", let url = try Self.completedVideo(data) {
+                let stem = URL(fileURLWithPath: job.outputFile).deletingPathExtension().lastPathComponent
+                let output = SpeechFiles.next(folder: folder, stem: stem, ext: ".mp4")
+                let file = try await DubbingDownload().receive(url, output: output, configuration: mediaConfiguration)
+                job.videoFile = file.path
+                try persist(job)
+                progress("Saved Lipsync video: \(file.path)")
+                return job
             }
             try await Task.sleep(for: .seconds(5))
         }

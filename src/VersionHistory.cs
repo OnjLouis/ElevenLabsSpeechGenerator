@@ -7,6 +7,8 @@ namespace ElevenLabsSpeechGenerator
     internal static class VersionHistory
     {
         internal static readonly string Text = AppVersion.Short + Environment.NewLine + Environment.NewLine +
+            "Automatic Dubbing can now save a lip-synced video alongside the audio. You can also use library voices instead of cloning speakers. Both options start off. Lipsync costs extra." + Environment.NewLine + Environment.NewLine +
+            "1.5.1" + Environment.NewLine + Environment.NewLine +
             "Dialogue now reports credits used, including custom voice charges. Voice Library explains when your workspace blocks a voice. Automatic Dubbing explains source length and music checks. Lipsync shows when a completed job expires." + Environment.NewLine + Environment.NewLine +
             "1.5.0" + Environment.NewLine + Environment.NewLine +
             "Automatic Dubbing now includes Lipsync. Match the people speaking in a video to a finished dub, another recording or the original soundtrack. Save the result as an MP4. Lipsync uses additional credits." + Environment.NewLine + Environment.NewLine +

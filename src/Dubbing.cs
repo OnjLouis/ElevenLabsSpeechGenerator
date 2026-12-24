@@ -20,8 +20,11 @@ namespace ElevenLabsSpeechGenerator
         public string Name { get; set; }
         public string ProjectId { get; set; }
         public string LanguageId { get; set; }
+        public bool Lipsync { get; set; }
+        public bool DisableVoiceCloning { get; set; }
+        public string VideoFile { get; set; }
         public string OutputFile { get; set; }
-        public DubbingJob() { SchemaVersion = 1; InputFile = SourceUrl = SourceLanguage = Name = ProjectId = LanguageId = OutputFile = ""; TargetLanguage = "en"; }
+        public DubbingJob() { SchemaVersion = 1; InputFile = SourceUrl = SourceLanguage = Name = ProjectId = LanguageId = VideoFile = OutputFile = ""; TargetLanguage = "en"; }
         internal static bool ValidId(string id) { return id != null && Regex.IsMatch(id, "\\A[A-Za-z0-9_-]{1,128}\\z"); }
         public void Validate(bool creating)
         {
@@ -37,6 +40,13 @@ namespace ElevenLabsSpeechGenerator
                 if (!Uri.TryCreate(SourceUrl.Trim(), UriKind.Absolute, out uri) || uri.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(uri.UserInfo)) throw new InvalidDataException("Enter a public HTTPS source URL without a username or password.");
             }
             else if (!File.Exists(InputFile) || new FileInfo(InputFile).Length == 0 || new FileInfo(InputFile).Length > 500L * 1024 * 1024) throw new InvalidDataException("Choose an audio or video file between 1 byte and 500 MB.");
+            if (Lipsync && Regex.IsMatch(UseUrl ? new Uri(SourceUrl.Trim()).LocalPath : InputFile, @"\.(mp3|wav|flac|m4a|ogg|opus|aac|aif|aiff|wma)\z", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                throw new InvalidDataException("Lipsync needs a video. Choose a video or turn off Lipsync dubbed video.");
+        }
+        internal string OptionSummary()
+        {
+            return (Lipsync ? "\r\nLipsync enabled. Requires a video and a paid plan. ElevenLabs charges extra per video minute for the first dub in each language, including languages added later." : "") +
+                (DisableVoiceCloning ? "\r\nUse library voices instead of cloning speakers by default. Individual languages can override this project setting." : "");
         }
         public static DubbingJob Read(string path)
         {
@@ -70,6 +80,8 @@ namespace ElevenLabsSpeechGenerator
         {
             job.Validate(true);
             var fields = new Dictionary<string, string> { { "model_id", "dubbing_v2.5" }, { "target_language", job.TargetLanguage } };
+            if (job.Lipsync) fields["lipsync"] = "true";
+            if (job.DisableVoiceCloning) fields["disable_voice_cloning"] = "true";
             if (job.Name.Length > 0) fields["reference"] = job.Name;
             if (job.SourceLanguage.Length > 0) fields["source_language"] = job.SourceLanguage;
             var files = new List<UploadFile>();
@@ -108,6 +120,27 @@ namespace ElevenLabsSpeechGenerator
             if (!Uri.TryCreate(JsonData.String(outputs, "lossless_audio"), UriKind.Absolute, out uri) || uri.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(uri.UserInfo)) throw new InvalidDataException("The completed job did not provide a secure audio download.");
             return uri;
         }
+        internal static Uri CompletedVideo(string json)
+        {
+            object value;
+            var data = JsonData.Object(json);
+            var video = data.TryGetValue("lipsync", out value) ? value as Dictionary<string, object> : null;
+            if (video == null) throw new InvalidDataException("No Lipsync status yet. Resume this job later.");
+            var state = JsonData.String(video, "status");
+            if (state == "failed" || state == "rejected")
+            {
+                var detail = video.TryGetValue("error", out value) ? value as Dictionary<string, object> : null;
+                var message = JsonData.String(detail, "message");
+                throw new InvalidDataException("Lipsync " + state + ". " + (message.Length == 0 ? "Check this project in ElevenLabs." : message));
+            }
+            if (!video.TryGetValue("stale", out value) || !object.Equals(value, false))
+                throw new InvalidDataException("Lipsync video may be out of date. Check this project in ElevenLabs.");
+            if (state == "pending" || state == "processing") return null;
+            Uri uri;
+            if (state != "completed" || !Uri.TryCreate(JsonData.String(video, "synced_video"), UriKind.Absolute, out uri) || uri.Scheme != Uri.UriSchemeHttps || !string.IsNullOrEmpty(uri.UserInfo))
+                throw new InvalidDataException("No secure Lipsync video is available. Check this project in ElevenLabs.");
+            return uri;
+        }
         private static void CheckFailure(Dictionary<string, object> data, string title)
         {
             if (JsonData.String(data, "status") != "failed") return;
@@ -117,17 +150,33 @@ namespace ElevenLabsSpeechGenerator
         }
         internal async Task<string> Wait(DubbingJob job, string folder, Action<string> progress, Action save, CancellationToken token)
         {
-            var start = DateTime.UtcNow; string last = "";
+            var start = DateTime.UtcNow; string last = ""; bool savedAudio = false;
             while (DateTime.UtcNow - start < TimeSpan.FromHours(2))
             {
                 token.ThrowIfCancellationRequested();
                 var json = await Task.Run(() => Language(job, token)); save();
                 string state; var uri = CompletedAudio(json, out state);
                 if (last != state) { progress("Dubbing status: " + state + "."); last = state; }
-                if (uri != null)
+                if (uri != null && !savedAudio)
                 {
                     var path = FileNames.Next(folder, (job.Name.Length > 0 ? job.Name : "Dubbed audio") + " - " + job.TargetLanguage, ".wav");
-                    path = await Task.Run(() => Download(uri, path, token)); job.OutputFile = path; save(); return path;
+                    job.OutputFile = await Task.Run(() => Download(uri, path, token));
+                    savedAudio = true;
+                    save();
+                    if (!job.Lipsync) return job.OutputFile;
+                    progress("Saved audio: " + job.OutputFile + ". Waiting for Lipsync video.");
+                }
+                if (savedAudio && uri != null)
+                {
+                    var video = CompletedVideo(json);
+                    if (video != null)
+                    {
+                        var path = FileNames.Next(folder, Path.GetFileNameWithoutExtension(job.OutputFile), ".mp4");
+                        job.VideoFile = await Task.Run(() => Download(video, path, token));
+                        save();
+                        progress("Saved Lipsync video: " + job.VideoFile);
+                        return job.OutputFile;
+                    }
                 }
                 await Task.Delay(TimeSpan.FromSeconds(5), token);
             }

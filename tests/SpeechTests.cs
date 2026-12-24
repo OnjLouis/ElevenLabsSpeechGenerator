@@ -922,6 +922,8 @@ namespace ElevenLabsSpeechGenerator
                 CheckHelpCoverage(dubbing);
                 Check(!dubbing.ShowInTaskbar, "Dubbing must belong to its parent rather than add a taskbar window");
                 var controls = Descendants(dubbing).ToArray();
+                var options = controls.OfType<System.Windows.Forms.CheckBox>().ToArray();
+                Check(options.Length == 2 && options.All(x => x.TabStop && x.Enabled && !x.Checked && !string.IsNullOrEmpty(x.AccessibleDescription)), "New dubbing options must be reachable, explained and off by default");
                 var status = controls.OfType<System.Windows.Forms.TextBox>().First(x => x.AccessibleName == "Dubbing status");
                 Check(status.ReadOnly && status.Multiline && status.TabStop, "Dubbing progress must be keyboard readable");
                 var source = controls.OfType<System.Windows.Forms.ComboBox>().First(x => x.AccessibleName == "Dubbing source");
